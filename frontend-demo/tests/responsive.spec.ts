@@ -88,6 +88,24 @@ async function focusWithKeyboard(page: Page, locator: Locator) {
   throw new Error('Control was not reachable through keyboard focus order');
 }
 
+async function expectVisibleButtonsMeetTouchTarget(page: Page, minimumCount: number) {
+  const metrics = await page.getByTestId('device-screen').locator('button:visible').evaluateAll((buttons) =>
+    buttons.map((button) => {
+      const box = button.getBoundingClientRect();
+      return {
+        label: button.getAttribute('aria-label') ?? button.textContent?.replace(/\s+/g, ' ').trim() ?? 'unnamed button',
+        width: box.width,
+        height: box.height,
+      };
+    }),
+  );
+  expect(metrics.length).toBeGreaterThanOrEqual(minimumCount);
+  for (const metric of metrics) {
+    expect(metric.width, `${metric.label} touch width`).toBeGreaterThanOrEqual(44);
+    expect(metric.height, `${metric.label} touch height`).toBeGreaterThanOrEqual(44);
+  }
+}
+
 for (const device of DEVICES) {
   test(`${device.label} keeps challenge and feedback screens reachable without overflow`, async ({ page }) => {
     await page.goto('/?review=1');
@@ -159,6 +177,19 @@ for (const device of DEVICES) {
       });
       expect(clearance).toBeGreaterThanOrEqual(0);
     }
+  });
+
+  test(`${device.label} gives every UI-31 and UI-37 button a real 44px touch target`, async ({ page }) => {
+    await page.goto('/?review=1');
+    await selectDevice(page, device);
+
+    await openUi(page, 'UI-31');
+    await expectVisibleButtonsMeetTouchTarget(page, 10);
+    await expectNoHorizontalOverflow(page);
+
+    await openUi(page, 'UI-37');
+    await expectVisibleButtonsMeetTouchTarget(page, 7);
+    await expectNoHorizontalOverflow(page);
   });
 }
 

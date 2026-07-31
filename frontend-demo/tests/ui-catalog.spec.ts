@@ -20,6 +20,20 @@ test('review navigator renders all 37 concrete screens without console errors', 
     await expect(currentScreen).toHaveAttribute('aria-label', `当前屏幕 ${screen.uiId}`);
     await expect(currentScreen).toContainText(screen.title);
     await expect(currentScreen).not.toContainText(/undefined|null|\[object Object\]/);
+    const visibleButtons = await page.getByTestId('device-screen').locator('button:visible').evaluateAll((buttons) =>
+      buttons.map((button) => {
+        const box = button.getBoundingClientRect();
+        return {
+          label: button.getAttribute('aria-label') ?? button.textContent?.replace(/\s+/g, ' ').trim() ?? 'unnamed button',
+          width: box.width,
+          height: box.height,
+        };
+      }),
+    );
+    for (const button of visibleButtons) {
+      expect(button.width, `${screen.uiId} ${button.label} touch width`).toBeGreaterThanOrEqual(44);
+      expect(button.height, `${screen.uiId} ${button.label} touch height`).toBeGreaterThanOrEqual(44);
+    }
   }
 
   expect(consoleErrors).toEqual([]);

@@ -1944,16 +1944,17 @@ h2 {
 
 .setting-block > span { font-size: 13px; font-weight: 720; }
 .segmented { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; padding: 5px; border-radius: 14px; background: #e8f0ec; }
-.segmented button { min-height: 42px; border: 0; border-radius: 10px; background: transparent; color: #638078; font-weight: 760; }
+.segmented button { min-height: 44px; border: 0; border-radius: 10px; background: transparent; color: #638078; font-weight: 760; }
 .segmented button.is-selected { background: #fff; color: var(--green-800); box-shadow: 0 4px 10px rgba(5, 46, 38, 0.09); }
 
 .setting-row { grid-template-columns: minmax(0, 1fr) auto; }
 .setting-row > div { display: flex; flex-direction: column; gap: 4px; }
 .setting-row small { color: var(--muted); font-size: 10px; }
 .locked-setting { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 10px; }
-.toggle { width: 48px; height: 29px; padding: 3px; border: 0; border-radius: 999px; background: #c6d4ce; }
-.toggle span { display: block; width: 23px; height: 23px; border-radius: 50%; background: #fff; }
-.toggle.is-on { background: var(--green-700); }
+.toggle { position: relative; display: flex; width: 48px; height: 44px; align-items: center; padding: 0 3px; border: 0; border-radius: 999px; background: transparent; }
+.toggle::before { position: absolute; inset: 7.5px 0; border-radius: 999px; background: #c6d4ce; content: ""; }
+.toggle span { position: relative; z-index: 1; display: block; width: 23px; height: 23px; border-radius: 50%; background: #fff; }
+.toggle.is-on::before { background: var(--green-700); }
 .toggle.is-on span { margin-left: auto; }
 
 .compact-capabilities button { grid-template-columns: minmax(0, 1fr) 20px; }
@@ -2034,7 +2035,7 @@ h2 {
   background: #e8f0ec;
 }
 
-.error-tabs button { min-height: 40px; padding: 0 5px; border: 0; border-radius: 10px; background: transparent; color: #638078; font-size: 10px; font-weight: 760; }
+.error-tabs button { min-height: 44px; padding: 0 5px; border: 0; border-radius: 10px; background: transparent; color: #638078; font-size: 10px; font-weight: 760; }
 .error-tabs button.is-active { background: #fff; color: var(--green-800); box-shadow: 0 4px 10px rgba(5, 46, 38, 0.09); }
 
 .error-state {
