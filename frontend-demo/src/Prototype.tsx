@@ -41,6 +41,7 @@ import {
 import {
   type Dispatch,
   type ReactNode,
+  useCallback,
   useEffect,
   useMemo,
   useReducer,
@@ -54,6 +55,13 @@ import {
   useKeyboard,
 } from './mobile';
 import { CHALLENGE_WORDS, SCREEN_CATALOG } from './demo/mockData';
+import {
+  DEFAULT_CUSTOM_UI_STATE,
+  clearCustomUiState,
+  loadCustomUiState,
+  saveCustomUiState,
+  type CustomWord,
+} from './demo/customStorage';
 import {
   DAILY_GOALS,
   GRADE_BANDS,
@@ -69,7 +77,6 @@ import { clearDemoState, loadDemoState, saveDemoState } from './demo/storage';
 import type { Grade, UiId } from './demo/types';
 
 type Navigate = (uiId: UiId) => void;
-type CustomWord = { id: string; lemma: string; definition: string };
 
 const TITLE_BY_ID = Object.fromEntries(SCREEN_CATALOG.map((screen) => [screen.uiId, screen.title]));
 const CHALLENGE_IDS = new Set(Array.from({ length: 10 }, (_, index) => `UI-${String(index + 9).padStart(2, '0')}`));
@@ -207,11 +214,12 @@ function PrimaryButton({ children, onClick, disabled = false, className = '' }: 
   return <button className={`primary-button ${className}`} type="button" onClick={onClick} disabled={disabled}>{children}</button>;
 }
 
-function AuthScreens({ uiId, state, dispatch, navigate }: {
+function AuthScreens({ uiId, state, dispatch, navigate, reviewDirect }: {
   uiId: UiId;
   state: DemoState;
   dispatch: Dispatch<DemoAction>;
   navigate: Navigate;
+  reviewDirect: boolean;
 }) {
   const keyboard = useKeyboard();
   const [phone, setPhone] = useState('');
@@ -222,9 +230,12 @@ function AuthScreens({ uiId, state, dispatch, navigate }: {
   useEffect(() => {
     if (uiId !== 'UI-01') return undefined;
     setStarting(true);
-    const timer = window.setTimeout(() => setStarting(false), 650);
+    const timer = window.setTimeout(() => {
+      if (reviewDirect) setStarting(false);
+      else navigate(getResumeScreen(state));
+    }, 650);
     return () => window.clearTimeout(timer);
-  }, [uiId]);
+  }, [navigate, reviewDirect, state, uiId]);
 
   if (uiId === 'UI-01') {
     return (
@@ -370,21 +381,29 @@ function TodayScreens({ uiId, navigate }: { uiId: UiId; navigate: Navigate }) {
 
 const GRADE_LABEL: Record<Grade, string> = { correct: 'Correct', partial: 'Partial', wrong: 'Wrong', revealed: 'Revealed' };
 
-function ChallengeScreen({ uiId, state, dispatch, navigate, reviewDirect }: {
+function ChallengeScreen({ uiId, state, dispatch, navigate, reviewDirect, feedbackEnabled }: {
   uiId: UiId;
   state: DemoState;
   dispatch: Dispatch<DemoAction>;
   navigate: Navigate;
   reviewDirect: boolean;
+  feedbackEnabled: boolean;
 }) {
   const keyboard = useKeyboard();
   const [answerMode, setAnswerMode] = useState(false);
   const [answer, setAnswer] = useState('');
   const [transcript, setTranscript] = useState('范围');
+  const [pronunciationStatus, setPronunciationStatus] = useState<'idle' | 'playing' | 'done'>('idle');
   const [feedback, setFeedback] = useState<{ grade: Grade; definition: string; feedback: string } | null>(null);
   const visibleWords = selectVisibleWords(state);
   const activeWord = visibleWords.find((word) => state.wordStates[word.id] === 'active');
   const pageComplete = visibleWords.every((word) => ['correct', 'partial', 'wrong', 'revealed'].includes(state.wordStates[word.id]));
+
+  useEffect(() => {
+    if (pronunciationStatus !== 'playing') return undefined;
+    const timer = window.setTimeout(() => setPronunciationStatus('done'), 520);
+    return () => window.clearTimeout(timer);
+  }, [pronunciationStatus]);
 
   useEffect(() => {
     if (reviewDirect || uiId !== 'UI-11') return undefined;
@@ -397,21 +416,36 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewDirect }: {
     const timer = window.setTimeout(() => {
       const result = scoreAnswer(activeWord, transcript);
       dispatch({ type: 'ANSWER_WORD', wordId: activeWord.id, answer: transcript });
-      setFeedback({ grade: result.grade, definition: activeWord.definition, feedback: result.feedback });
-      navigate(result.grade === 'correct' ? 'UI-14' : result.grade === 'partial' ? 'UI-15' : 'UI-16');
+      if (feedbackEnabled) {
+        setFeedback({ grade: result.grade, definition: activeWord.definition, feedback: result.feedback });
+        navigate(result.grade === 'correct' ? 'UI-14' : result.grade === 'partial' ? 'UI-15' : 'UI-16');
+      } else {
+        navigate(Object.keys(state.results).length + 1 >= 10 ? 'UI-18' : 'UI-09');
+      }
     }, 650);
     return () => window.clearTimeout(timer);
-  }, [activeWord, dispatch, navigate, reviewDirect, transcript, uiId]);
+  }, [activeWord, dispatch, feedbackEnabled, navigate, reviewDirect, state.results, transcript, uiId]);
 
   if (uiId === 'UI-18') {
     const grades = Object.values(state.results);
-    const correct = grades.filter((result) => result.grade === 'correct').length;
+    const reviewFixture = reviewDirect && grades.length === 0;
+    const counts = reviewFixture
+      ? { correct: 7, partial: 1, wrong: 1, revealed: 1 }
+      : {
+          correct: grades.filter((result) => result.grade === 'correct').length,
+          partial: grades.filter((result) => result.grade === 'partial').length,
+          wrong: grades.filter((result) => result.grade === 'wrong').length,
+          revealed: grades.filter((result) => result.grade === 'revealed').length,
+        };
+    const completed = counts.correct + counts.partial + counts.wrong + counts.revealed;
+    const correctOrPartial = counts.correct + counts.partial;
+    const needsReview = counts.wrong + counts.revealed;
     return (
       <section className="standard-screen result-screen">
         <AppHeader uiId={uiId} title="本关结算" />
-        <div className="success-orbit"><CheckIcon /></div><p className="eyebrow">LEVEL 1 COMPLETE</p><h1>本关完成</h1><p>两页共 10 词已全部作答，结果保存在本机演示状态。</p>
-        <div className="result-score"><div><strong>10 / 10</strong><small>已完成</small></div><div><strong>{correct || 10}</strong><small>核心词义命中</small></div><div><strong>80</strong><small>XP</small></div></div>
-        <div className="result-list"><span><CheckCircledIcon />正确与部分正确 <strong>{correct || 10}</strong></span><span><ClockIcon />本关用时 <strong>04:18</strong></span><span><BookmarkIcon />加入复习 <strong>{Math.max(0, 10 - (correct || 10))}</strong></span></div>
+        <div className="success-orbit"><CheckIcon /></div><p className="eyebrow">LEVEL 1 COMPLETE</p><h1>本关完成</h1><p>{reviewFixture ? '评审样例：以下统计用于直接检查结算布局。' : '两页共 10 词已全部作答，结果来自本机演示状态。'}</p>
+        <div className="result-score"><div><strong>{completed} / 10</strong><small>已完成</small></div><div><strong data-testid="result-core-hit">{counts.correct}</strong><small>核心词义命中</small></div><div><strong>80</strong><small>XP</small></div></div>
+        <div className="result-list"><span><CheckCircledIcon />正确 + 部分正确 <strong data-testid="result-correct-partial">{correctOrPartial}</strong></span><span><InfoCircledIcon />Partial / Wrong / Revealed <strong>{counts.partial} / {counts.wrong} / {counts.revealed}</strong></span><span><BookmarkIcon />加入复习 <strong data-testid="result-review">{needsReview}</strong></span></div>
         <PrimaryButton onClick={() => navigate('UI-19')}>完成并返回今日</PrimaryButton>
       </section>
     );
@@ -429,18 +463,26 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewDirect }: {
     keyboard.hide();
     const result = scoreAnswer(activeWord, answer);
     dispatch({ type: 'ANSWER_WORD', wordId: activeWord.id, answer });
-    setFeedback({ grade: result.grade, definition: activeWord.definition, feedback: result.feedback });
     setAnswer('');
     setAnswerMode(false);
-    navigate(result.grade === 'correct' ? 'UI-14' : result.grade === 'partial' ? 'UI-15' : 'UI-16');
+    if (feedbackEnabled) {
+      setFeedback({ grade: result.grade, definition: activeWord.definition, feedback: result.feedback });
+      navigate(result.grade === 'correct' ? 'UI-14' : result.grade === 'partial' ? 'UI-15' : 'UI-16');
+    } else {
+      navigate(Object.keys(state.results).length + 1 >= 10 ? 'UI-18' : 'UI-09');
+    }
   };
 
   const reveal = () => {
     if (!activeWord) return;
     const result = scoreAnswer(activeWord, '', true);
     dispatch({ type: 'REVEAL_WORD', wordId: activeWord.id });
-    setFeedback({ grade: 'revealed', definition: activeWord.definition, feedback: result.feedback });
-    navigate('UI-17');
+    if (feedbackEnabled) {
+      setFeedback({ grade: 'revealed', definition: activeWord.definition, feedback: result.feedback });
+      navigate('UI-17');
+    } else {
+      navigate(Object.keys(state.results).length + 1 >= 10 ? 'UI-18' : 'UI-09');
+    }
   };
 
   const continueAfterFeedback = () => {
@@ -464,7 +506,8 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewDirect }: {
               <div className="word-row__main"><span className="word-index">{state.wordPage * 5 + index + 1}</span><div><strong>{word.lemma}</strong>{active ? <small>{word.ipa} · {word.partOfSpeech}</small> : completed ? <small>{word.definition}</small> : null}</div>{completed ? <span className="word-grade">{GRADE_LABEL[wordState as Grade]}</span> : active ? <span className="active-dot">当前</span> : <span className="locked-dot" />}</div>
               {active && uiId === 'UI-09' ? (
                 <div className="active-panel">
-                  <button className="pronounce-button" type="button" onClick={() => undefined}><SpeakerLoudIcon />播放发音 <small>Mock 音频</small></button>
+                  <button className="pronounce-button" type="button" onClick={() => setPronunciationStatus('playing')}><SpeakerLoudIcon />播放发音 <small>Mock 音频</small></button>
+                  <span className="pronounce-status" role="status" aria-live="polite">{pronunciationStatus === 'playing' ? '正在播放 Mock 发音' : pronunciationStatus === 'done' ? '播放完成' : '发音待播放'}</span>
                   {answerMode ? (
                     <div className="answer-editor"><Field id="answer-word" label="中文词义" value={answer} onChange={setAnswer} placeholder="输入你理解的中文含义" /><div className="inline-actions"><button type="button" onClick={() => { keyboard.hide(); setAnswerMode(false); }}>取消</button><button className="confirm-button" type="button" disabled={!answer.trim()} onClick={submitText}><CheckIcon />确认答案</button></div></div>
                   ) : (
@@ -527,19 +570,22 @@ function ProgressScreens({ uiId, navigate }: { uiId: UiId; navigate: Navigate })
   return <section className="standard-screen word-progress-screen">{header}<div className="word-progress-title"><p className="eyebrow">WORD MASTERY</p><h1>range</h1><span>/reɪndʒ/ · noun</span></div><div className="mastery-dial"><strong>72%</strong><small>掌握度</small></div><div className="timeline"><div><span><CheckIcon /></span><div><strong>核心词义命中</strong><small>今天 09:24 · 置信度 0.97</small></div></div><div><span><InfoCircledIcon /></span><div><strong>相关概念，仍需补全</strong><small>昨天 18:42 · Partial</small></div></div><div><span><ClockIcon /></span><div><strong>首次加入词单</strong><small>7 月 28 日 · 核心 500</small></div></div></div><div className="next-review"><small>下次复习</small><strong>明天 08:00</strong><p>本时间为 Mock 计划，不是实时 FSRS 结果。</p></div></section>;
 }
 
-function SettingsScreens({ uiId, state, dispatch, navigate, openResetSheet }: {
+function SettingsScreens({ uiId, state, dispatch, navigate, openResetSheet, feedbackEnabled, setFeedbackEnabled, openExportSheet }: {
   uiId: UiId;
   state: DemoState;
   dispatch: Dispatch<DemoAction>;
   navigate: Navigate;
   openResetSheet: () => void;
+  feedbackEnabled: boolean;
+  setFeedbackEnabled: (enabled: boolean) => void;
+  openExportSheet: () => void;
 }) {
   const header = <AppHeader uiId={uiId} title={TITLE_BY_ID[uiId]} onBack={uiId === 'UI-30' ? undefined : () => navigate('UI-30')} />;
   if (uiId === 'UI-30') return <section className="standard-screen settings-screen">{header}<div className="profile-card"><span><PersonIcon /></span><div><strong>学习者 1380</strong><small>初中 · 连续 7 天</small></div><ChevronRightIcon /></div><div className="settings-list"><button type="button" onClick={() => navigate('UI-31')}><span><GearIcon /></span><div><strong>学习设置</strong><small>每日 {state.dailyGoal} 词 · 两页一关</small></div><ChevronRightIcon /></button><button type="button" onClick={() => navigate('UI-32')}><span><MobileIcon /></span><div><strong>语音与设备能力</strong><small>在线语音 + 文字降级</small></div><ChevronRightIcon /></button><button type="button" onClick={() => navigate('UI-33')}><span><IdCardIcon /></span><div><strong>账号与安全</strong><small>Mock 手机号与会话</small></div><ChevronRightIcon /></button><button type="button" onClick={() => navigate('UI-34')}><span><LockClosedIcon /></span><div><strong>隐私与数据</strong><small>本地存储、导出与重置</small></div><ChevronRightIcon /></button></div><div className="settings-list"><button type="button" onClick={() => navigate('UI-35')}><span><ReloadIcon /></span><div><strong>离线与同步</strong><small>3 个演示事件待处理</small></div><span className="count-badge">3</span></button><button type="button" onClick={() => navigate('UI-36')}><span><DownloadIcon /></span><div><strong>安装到主屏幕</strong><small>iOS 与 Android PWA 说明</small></div><ChevronRightIcon /></button></div><BottomNav active="settings" navigate={navigate} /></section>;
-  if (uiId === 'UI-31') return <section className="standard-screen form-screen">{header}<div className="screen-heading compact"><p className="eyebrow">LEARNING</p><h1>学习设置</h1><p>调整后立即写入本机 DEMO 状态。</p></div><div className="setting-block"><span>每日词量</span><div className="segmented">{DAILY_GOALS.map((goal) => <button className={state.dailyGoal === goal ? 'is-selected' : ''} type="button" key={goal} onClick={() => dispatch({ type: 'SET_DAILY_GOAL', dailyGoal: goal })}>{goal}</button>)}</div></div><div className="setting-row"><div><strong>每页固定 5 词</strong><small>两页组成一个 10 词关卡</small></div><span className="locked-setting"><LockClosedIcon />固定</span></div><div className="setting-row"><div><strong>答案后立即反馈</strong><small>展示 Correct / Partial / Wrong</small></div><button className="toggle is-on" type="button" aria-label="关闭答案后立即反馈"><span /></button></div></section>;
+  if (uiId === 'UI-31') return <section className="standard-screen form-screen">{header}<div className="screen-heading compact"><p className="eyebrow">LEARNING</p><h1>学习设置</h1><p>调整后立即写入本机 DEMO 状态。</p></div><div className="setting-block"><span>每日词量</span><div className="segmented">{DAILY_GOALS.map((goal) => <button className={state.dailyGoal === goal ? 'is-selected' : ''} type="button" key={goal} onClick={() => dispatch({ type: 'SET_DAILY_GOAL', dailyGoal: goal })}>{goal}</button>)}</div></div><div className="setting-row"><div><strong>每页固定 5 词</strong><small>两页组成一个 10 词关卡</small></div><span className="locked-setting"><LockClosedIcon />固定</span></div><div className="setting-row"><div><strong>答案后立即反馈</strong><small>展示 Correct / Partial / Wrong · {feedbackEnabled ? '已开启' : '已关闭'}</small></div><button className={`toggle${feedbackEnabled ? ' is-on' : ''}`} type="button" aria-label="答案后立即反馈" aria-pressed={feedbackEnabled} onClick={() => setFeedbackEnabled(!feedbackEnabled)}><span /></button></div></section>;
   if (uiId === 'UI-32') return <section className="standard-screen form-screen">{header}<div className="screen-heading compact"><p className="eyebrow">DEVICE</p><h1>语音与设备能力</h1><p>以下结果为本地 Mock，不访问硬件权限。</p></div><div className="device-check-card"><MobileIcon /><div><strong>设备检查完成</strong><small>麦克风：未调用 · 网络：未检测</small></div><CheckCircledIcon /></div><div className="capability-list compact-capabilities">{SPEECH_MODES.map((mode) => <button className={state.speechMode === mode ? 'is-selected' : ''} type="button" key={mode} onClick={() => dispatch({ type: 'SET_SPEECH_MODE', speechMode: mode })}><span><strong>{mode === 'hybrid' ? '在线语音 + 文字降级' : mode === 'online' ? '仅在线语音' : '离线文字模式'}</strong><small>{mode === 'hybrid' ? '推荐演示路径' : mode === 'online' ? '仅展示状态机' : '不使用语音入口'}</small></span><CheckCircledIcon /></button>)}</div><button className="outline-button" type="button" onClick={() => navigate('UI-10')}><SpeakerLoudIcon />体验语音 Mock</button></section>;
   if (uiId === 'UI-33') return <section className="standard-screen form-screen">{header}<div className="screen-heading compact"><p className="eyebrow">ACCOUNT</p><h1>账号与安全</h1><p>演示账号不连接真实用户系统。</p></div><div className="account-card"><span><IdCardIcon /></span><div><small>当前演示账号</small><strong>138****8000</strong><p>验证码固定为 123456</p></div></div><div className="settings-list"><button type="button"><span><LockClosedIcon /></span><div><strong>登录设备</strong><small>当前浏览器 · 本机会话</small></div><span className="status-safe">正常</span></button><button type="button"><span><ClockIcon /></span><div><strong>最近登录</strong><small>今天 08:50 · Mock 记录</small></div><ChevronRightIcon /></button></div><button className="outline-button" type="button" onClick={() => navigate('UI-02')}>退出演示账号</button></section>;
-  return <section className="standard-screen form-screen">{header}<div className="screen-heading compact"><p className="eyebrow">PRIVACY</p><h1>隐私与数据</h1><p>本 DEMO 仅使用浏览器本地状态，不上传个人数据。</p></div><div className="privacy-summary"><LockClosedIcon /><div><strong>本地优先</strong><p>手机号、作答记录和设置均为演示数据。没有真实云同步、AI 或 STT 调用。</p></div></div><div className="settings-list"><button type="button"><span><DownloadIcon /></span><div><strong>导出本地演示数据</strong><small>生成只读 JSON 预览</small></div><ChevronRightIcon /></button><button type="button" onClick={() => navigate('UI-35')}><span><ReloadIcon /></span><div><strong>查看待同步事件</strong><small>确定性 Mock 队列</small></div><ChevronRightIcon /></button></div><button className="danger-button" type="button" onClick={openResetSheet}><ResetIcon />重置 DEMO</button></section>;
+  return <section className="standard-screen form-screen">{header}<div className="screen-heading compact"><p className="eyebrow">PRIVACY</p><h1>隐私与数据</h1><p>本 DEMO 仅使用浏览器本地状态，不上传个人数据。</p></div><div className="privacy-summary"><LockClosedIcon /><div><strong>本地优先</strong><p>手机号、作答记录和设置均为演示数据。没有真实云同步、AI 或 STT 调用。</p></div></div><div className="settings-list"><button type="button" onClick={openExportSheet}><span><EyeOpenIcon /></span><div><strong>查看 JSON 预览</strong><small>生成可复制的本地演示数据</small></div><ChevronRightIcon /></button><button type="button" onClick={() => navigate('UI-35')}><span><ReloadIcon /></span><div><strong>查看待同步事件</strong><small>确定性 Mock 队列</small></div><ChevronRightIcon /></button></div><button className="danger-button" type="button" onClick={openResetSheet}><ResetIcon />重置 DEMO</button></section>;
 }
 
 function GlobalScreens({ uiId, state, dispatch, navigate, openInstallSheet }: {
@@ -550,42 +596,70 @@ function GlobalScreens({ uiId, state, dispatch, navigate, openInstallSheet }: {
   openInstallSheet: () => void;
 }) {
   const [syncDone, setSyncDone] = useState(false);
-  const [errorMode, setErrorMode] = useState<'empty' | '404' | 'error'>('error');
+  const [errorMode, setErrorMode] = useState<'empty' | '404' | 'error' | 'recovering' | 'recovered'>('error');
   useEffect(() => {
     if (uiId !== 'UI-35' || state.pendingSync > 0 || syncDone) return;
     dispatch({ type: 'QUEUE_SYNC_EVENT' });
     dispatch({ type: 'QUEUE_SYNC_EVENT' });
     dispatch({ type: 'QUEUE_SYNC_EVENT' });
   }, [dispatch, state.pendingSync, syncDone, uiId]);
+  useEffect(() => {
+    if (errorMode !== 'recovering') return undefined;
+    const timer = window.setTimeout(() => setErrorMode('recovered'), 520);
+    return () => window.clearTimeout(timer);
+  }, [errorMode]);
   const header = <AppHeader uiId={uiId} title={TITLE_BY_ID[uiId]} onBack={() => navigate('UI-30')} />;
   if (uiId === 'UI-35') return <section className="standard-screen sync-screen">{header}<div className="screen-heading compact"><p className="eyebrow">OFFLINE QUEUE · MOCK</p><h1>离线与同步中心</h1><p>队列只模拟状态变化，不连接真实云端。</p></div><div className={`sync-summary${syncDone ? ' is-done' : ''}`}><span>{syncDone ? <CheckCircledIcon /> : <ReloadIcon />}</span><div><strong>{syncDone ? '演示队列已清空' : `${state.pendingSync || 3} 个待同步`}</strong><small>{syncDone ? '本地重试状态已完成' : '等待恢复连接后手动重试'}</small></div></div>{!syncDone ? <div className="sync-events"><div><PaperPlaneIcon /><span><strong>作答记录</strong><small>range · Correct</small></span><em>待同步</em></div><div><GearIcon /><span><strong>学习设置</strong><small>每天 10 词</small></span><em>待同步</em></div><div><BookmarkIcon /><span><strong>词单变更</strong><small>旅行必备词</small></span><em>待同步</em></div></div> : <div className="empty-inline"><CheckIcon /><strong>没有待处理事件</strong><p>这只是本地 Mock 成功状态。</p></div>}<PrimaryButton disabled={syncDone} onClick={() => { dispatch({ type: 'RETRY_SYNC' }); setSyncDone(true); }}>重试全部同步</PrimaryButton><p className="mock-note"><InfoCircledIcon />不会发送网络请求，也不代表实时同步成功</p></section>;
   if (uiId === 'UI-36') return <section className="standard-screen install-screen">{header}<div className="install-hero"><span><DownloadIcon /></span><p className="eyebrow">PWA GUIDE</p><h1>安装到主屏幕</h1><p>查看对应平台的标准操作。按钮不会触发真实安装。</p></div><div className="platform-guides"><div><strong><MobileIcon />iPhone / iPad</strong><ol><li>使用 Safari 打开页面</li><li>点击浏览器“分享”</li><li>选择“添加到主屏幕”</li></ol></div><div><strong><GlobeIcon />Android</strong><ol><li>使用 Chrome 打开页面</li><li>打开浏览器菜单</li><li>选择“安装应用”</li></ol></div></div><PrimaryButton onClick={openInstallSheet}><DownloadIcon />查看安装提示</PrimaryButton><p className="mock-note"><InfoCircledIcon />演示不检查 manifest，也不触发真实 PWA 安装</p></section>;
-  const errorContent = errorMode === 'empty' ? { icon: <ReaderIcon />, title: '这里还没有学习记录', copy: '完成第一关后，进度会显示在这里。' } : errorMode === '404' ? { icon: <QuestionMarkCircledIcon />, title: '找不到这个页面', copy: '评审链接可能已失效，请返回今日任务。' } : { icon: <ExclamationTriangleIcon />, title: '本地数据暂时无法读取', copy: '演示状态可恢复。重试不会访问网络。' };
-  return <section className="standard-screen error-screen">{header}<div className="error-tabs"><button className={errorMode === 'empty' ? 'is-active' : ''} type="button" onClick={() => setErrorMode('empty')}>空状态</button><button className={errorMode === '404' ? 'is-active' : ''} type="button" onClick={() => setErrorMode('404')}>404</button><button className={errorMode === 'error' ? 'is-active' : ''} type="button" onClick={() => setErrorMode('error')}>可恢复错误</button></div><div className="error-state"><span>{errorContent.icon}</span><h1>{errorContent.title}</h1><p>{errorContent.copy}</p></div><div className="error-actions"><PrimaryButton onClick={() => navigate('UI-07')}><HomeIcon />返回今日</PrimaryButton><button className="outline-button" type="button" onClick={() => setErrorMode('empty')}><ReloadIcon />刷新</button><button className="outline-button" type="button" onClick={() => setErrorMode('error')}><ResetIcon />重试</button></div></section>;
+  const errorContent = errorMode === 'empty'
+    ? { icon: <ReaderIcon />, title: '这里还没有学习记录', copy: '完成第一关后，进度会显示在这里。' }
+    : errorMode === '404'
+      ? { icon: <QuestionMarkCircledIcon />, title: '找不到这个页面', copy: '评审链接可能已失效，请返回今日任务。' }
+      : errorMode === 'recovering'
+        ? { icon: <UpdateIcon className="spin" />, title: '正在恢复', copy: '正在校验本地演示状态，不会访问网络。' }
+        : errorMode === 'recovered'
+          ? { icon: <CheckCircledIcon />, title: '恢复完成', copy: '本地演示状态已可继续使用。' }
+          : { icon: <ExclamationTriangleIcon />, title: '本地数据暂时无法读取', copy: '演示状态可恢复。重试不会访问网络。' };
+  return <section className="standard-screen error-screen">{header}<div className="error-tabs"><button className={errorMode === 'empty' ? 'is-active' : ''} type="button" onClick={() => setErrorMode('empty')}>空状态</button><button className={errorMode === '404' ? 'is-active' : ''} type="button" onClick={() => setErrorMode('404')}>404</button><button className={['error', 'recovering', 'recovered'].includes(errorMode) ? 'is-active' : ''} type="button" onClick={() => setErrorMode('error')}>可恢复错误</button></div><div className="error-state" role="status" aria-live="polite"><span>{errorContent.icon}</span><h1>{errorContent.title}</h1><p>{errorContent.copy}</p></div><div className="error-actions"><PrimaryButton onClick={() => navigate('UI-07')}><HomeIcon />返回今日</PrimaryButton><button className="outline-button" type="button" onClick={() => setErrorMode('empty')}><ReloadIcon />刷新</button>{errorMode === 'error' ? <button className="outline-button" type="button" onClick={() => setErrorMode('recovering')}><ResetIcon />重试</button> : null}</div></section>;
 }
 
 export default function Prototype() {
+  const [initialCustom] = useState(() => loadCustomUiState());
   const [state, dispatch] = useReducer(demoReducer, undefined, () => loadDemoState(createInitialState()));
-  const [currentUiId, setCurrentUiId] = useState<UiId>(() => getResumeScreen(state));
+  const [currentUiId, setCurrentUiId] = useState<UiId>('UI-01');
   const [reviewDirect, setReviewDirect] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(() => new URLSearchParams(window.location.search).get('review') === '1');
-  const [storageAvailable, setStorageAvailable] = useState(true);
-  const [customListName, setCustomListName] = useState('旅行必备词');
-  const [customWords, setCustomWords] = useState<CustomWord[]>([
-    { id: 'custom-1', lemma: 'passport', definition: '护照' },
-    { id: 'custom-2', lemma: 'luggage', definition: '行李' },
-  ]);
-  const [ruleApproved, setRuleApproved] = useState(false);
+  const [storageAvailable, setStorageAvailable] = useState(initialCustom.available);
+  const [customListName, setCustomListName] = useState(initialCustom.state.customListName);
+  const [customWords, setCustomWords] = useState<CustomWord[]>(initialCustom.state.customWords);
+  const [ruleApproved, setRuleApproved] = useState(initialCustom.state.ruleApproved);
+  const [feedbackEnabled, setFeedbackEnabled] = useState(initialCustom.state.answerFeedbackEnabled);
   const [ruleSheetOpen, setRuleSheetOpen] = useState(false);
   const [installSheetOpen, setInstallSheetOpen] = useState(false);
   const [resetSheetOpen, setResetSheetOpen] = useState(false);
+  const [exportSheetOpen, setExportSheetOpen] = useState(false);
+  const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
 
-  const navigate: Navigate = (uiId) => { setReviewDirect(false); setCurrentUiId(uiId); };
-  const inspect: Navigate = (uiId) => { setReviewDirect(true); setCurrentUiId(uiId); };
+  const navigate: Navigate = useCallback((uiId) => { setReviewDirect(false); setCurrentUiId(uiId); }, []);
+  const inspect: Navigate = useCallback((uiId) => { setReviewDirect(true); setCurrentUiId(uiId); }, []);
 
   useEffect(() => {
     if (!saveDemoState(state)) setStorageAvailable(false);
   }, [state]);
+
+  useEffect(() => {
+    if (!saveCustomUiState({ customListName, customWords, ruleApproved, answerFeedbackEnabled: feedbackEnabled })) {
+      setStorageAvailable(false);
+    }
+  }, [customListName, customWords, feedbackEnabled, ruleApproved]);
+
+  const exportPayload = useMemo(() => JSON.stringify({
+    schema: 'word-quest-demo-export-v1',
+    localMock: true,
+    learning: state,
+    customVocabulary: { customListName, customWords, ruleApproved },
+    preferences: { answerFeedbackEnabled: feedbackEnabled },
+  }, null, 2), [customListName, customWords, feedbackEnabled, ruleApproved, state]);
 
   const screen = useMemo(() => SCREEN_CATALOG.find((item) => item.uiId === currentUiId), [currentUiId]);
   const mainGroup = screen?.group ?? 'auth';
@@ -593,20 +667,23 @@ export default function Prototype() {
   const challengeTheme = CHALLENGE_IDS.has(currentUiId);
 
   let content: ReactNode;
-  if (mainGroup === 'auth') content = <AuthScreens uiId={currentUiId} state={state} dispatch={dispatch} navigate={navigate} />;
+  if (mainGroup === 'auth') content = <AuthScreens uiId={currentUiId} state={state} dispatch={dispatch} navigate={navigate} reviewDirect={reviewDirect} />;
   else if (mainGroup === 'today') content = <TodayScreens uiId={currentUiId} navigate={navigate} />;
-  else if (mainGroup === 'learning') content = <ChallengeScreen uiId={currentUiId} state={state} dispatch={dispatch} navigate={navigate} reviewDirect={reviewDirect} />;
+  else if (mainGroup === 'learning') content = <ChallengeScreen uiId={currentUiId} state={state} dispatch={dispatch} navigate={navigate} reviewDirect={reviewDirect} feedbackEnabled={feedbackEnabled} />;
   else if (mainGroup === 'vocabulary') content = <VocabularyScreens uiId={currentUiId} navigate={navigate} customListName={customListName} setCustomListName={setCustomListName} customWords={customWords} setCustomWords={setCustomWords} ruleApproved={ruleApproved} setRuleApproved={setRuleApproved} openRuleSheet={() => setRuleSheetOpen(true)} />;
   else if (mainGroup === 'progress') content = <ProgressScreens uiId={currentUiId} navigate={navigate} />;
-  else if (mainGroup === 'settings') content = <SettingsScreens uiId={currentUiId} state={state} dispatch={dispatch} navigate={navigate} openResetSheet={() => setResetSheetOpen(true)} />;
+  else if (mainGroup === 'settings') content = <SettingsScreens uiId={currentUiId} state={state} dispatch={dispatch} navigate={navigate} openResetSheet={() => setResetSheetOpen(true)} feedbackEnabled={feedbackEnabled} setFeedbackEnabled={setFeedbackEnabled} openExportSheet={() => { setCopyStatus('idle'); setExportSheetOpen(true); }} />;
   else content = <GlobalScreens uiId={currentUiId} state={state} dispatch={dispatch} navigate={navigate} openInstallSheet={() => setInstallSheetOpen(true)} />;
 
   const resetDemo = () => {
-    const cleared = clearDemoState();
+    const demoCleared = clearDemoState();
+    const customCleared = clearCustomUiState();
     dispatch({ type: 'RESET' });
-    setStorageAvailable(cleared);
-    setCustomListName('旅行必备词');
-    setCustomWords([{ id: 'custom-1', lemma: 'passport', definition: '护照' }, { id: 'custom-2', lemma: 'luggage', definition: '行李' }]);
+    setStorageAvailable(demoCleared && customCleared);
+    setCustomListName(DEFAULT_CUSTOM_UI_STATE.customListName);
+    setCustomWords(DEFAULT_CUSTOM_UI_STATE.customWords.map((word) => ({ ...word })));
+    setRuleApproved(DEFAULT_CUSTOM_UI_STATE.ruleApproved);
+    setFeedbackEnabled(DEFAULT_CUSTOM_UI_STATE.answerFeedbackEnabled);
     setResetSheetOpen(false);
     navigate('UI-02');
   };
@@ -615,7 +692,7 @@ export default function Prototype() {
     <>
       <MobileScroll className={`app-screen word-quest-app${challengeTheme ? ' theme-deep' : ''}`}>
         <main className={`screen-content${showBottomPadding ? ' has-bottom-nav' : ''}`}>
-          {!storageAvailable ? <div className="storage-warning" role="status"><ExclamationTriangleIcon /><span>本地存储不可用，本次会话仍可继续；不是实时云同步。</span></div> : null}
+          {!storageAvailable ? <div className="storage-warning" data-testid="storage-warning" role="status"><ExclamationTriangleIcon /><span>本地存储不可用或数据已损坏，已使用安全默认值；本次会话仍可继续，不是实时云同步。</span></div> : null}
           {content}
         </main>
       </MobileScroll>
@@ -628,6 +705,29 @@ export default function Prototype() {
       </BottomSheet>
       <BottomSheet open={resetSheetOpen} onOpenChange={setResetSheetOpen} title="重置 DEMO" description="此操作会清除本机演示学习进度。">
         <div className="sheet-review reset-sheet"><ExclamationTriangleIcon /><h3>确认从手机号登录重新开始？</h3><p>自定义词单、10 词进度和设置会恢复为演示初始值。</p><div className="sheet-actions"><button type="button" onClick={() => setResetSheetOpen(false)}>取消</button><button className="danger-button" type="button" onClick={resetDemo}>确认重置</button></div></div>
+      </BottomSheet>
+      <BottomSheet open={exportSheetOpen} onOpenChange={setExportSheetOpen} title="本地演示数据预览" description="只读 JSON，不会上传或自动下载。">
+        <div className="sheet-review export-sheet"><pre id="demo-json-preview">{exportPayload}</pre>{copyStatus === 'failed' ? <p role="alert">复制失败，请手动选择预览内容。</p> : null}<div className="sheet-actions"><button type="button" onClick={() => setExportSheetOpen(false)}>关闭预览</button><button className="primary-button" type="button" onClick={async () => {
+          try {
+            if (!navigator.clipboard?.writeText) throw new Error('Clipboard API unavailable');
+            await navigator.clipboard.writeText(exportPayload);
+            setCopyStatus('copied');
+          } catch {
+            const preview = document.getElementById('demo-json-preview');
+            const selection = window.getSelection();
+            if (!preview || !selection) {
+              setCopyStatus('failed');
+              return;
+            }
+            const range = document.createRange();
+            range.selectNodeContents(preview);
+            selection.removeAllRanges();
+            selection.addRange(range);
+            const copied = document.execCommand('copy');
+            selection.removeAllRanges();
+            setCopyStatus(copied ? 'copied' : 'failed');
+          }
+        }}>{copyStatus === 'copied' ? '已复制' : '复制 JSON'}</button></div></div>
       </BottomSheet>
     </>
   );

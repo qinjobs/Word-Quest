@@ -1016,6 +1016,14 @@ h2 {
   font-size: 9px;
 }
 
+.pronounce-status {
+  min-height: 14px;
+  color: #668078;
+  font-size: 10px;
+  line-height: 1.4;
+  text-align: center;
+}
+
 .answer-actions,
 .inline-actions {
   display: grid;
@@ -1934,6 +1942,22 @@ h2 {
 .sheet-review p { color: var(--muted); font-size: 12px; line-height: 1.5; }
 .sheet-actions { display: grid; width: 100%; grid-template-columns: 1fr 1fr; gap: 8px; }
 .sheet-actions > button:first-child { min-height: 48px; border: 1px solid var(--line); border-radius: 14px; background: #fff; color: var(--ink); font-weight: 750; }
+
+.export-sheet pre {
+  max-height: 330px;
+  margin: 0;
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #f1f7f4;
+  color: #24483e;
+  font: 10px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+  text-align: left;
+  user-select: text;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
 
 @media (max-height: 850px) {
   .standard-screen,
