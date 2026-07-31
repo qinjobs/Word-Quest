@@ -76,6 +76,10 @@ import {
   type DemoAction,
   type DemoState,
 } from './demo/reducer';
+import {
+  calculateLearningFeedbackMetrics,
+  type LearningFeedbackMetrics,
+} from './demo/feedbackMetrics';
 import { scoreAnswer } from './demo/scoring';
 import { clearDemoState, loadDemoState, saveDemoState } from './demo/storage';
 import type { Grade, UiId } from './demo/types';
@@ -90,6 +94,8 @@ const NAV_IDS = new Set([
 ]);
 const ScreenHelpContext = createContext<() => void>(() => undefined);
 const REVIEW_CHALLENGE_STATE = createInitialState();
+const NEW_LEARNING_WORD_IDS = CHALLENGE_WORDS.slice(0, 5).map((word) => word.id);
+const REVIEW_WORD_IDS = CHALLENGE_WORDS.slice(5, 10).map((word) => word.id);
 
 function moveRadioSelection<T extends string | number>(
   event: ReactKeyboardEvent<HTMLButtonElement>,
@@ -433,44 +439,24 @@ function TodayScreens({ uiId, navigate }: { uiId: UiId; navigate: Navigate }) {
 
 const GRADE_LABEL: Record<Grade, string> = { correct: 'Correct', partial: 'Partial', wrong: 'Wrong', revealed: 'Revealed' };
 
-interface LearningFeedbackMetrics {
-  learned: number;
-  forgotten: number;
-  forgottenRate: number;
-}
-
-function calculateLearningFeedbackMetrics(
-  results: DemoState['results'],
-  words: typeof CHALLENGE_WORDS,
-): LearningFeedbackMetrics {
-  const completedGrades = words
-    .map((word) => results[word.id]?.grade)
-    .filter((grade): grade is Grade => grade !== undefined);
-  const forgotten = completedGrades.filter((grade) => grade === 'wrong' || grade === 'revealed').length;
-  const learned = completedGrades.length;
-  return {
-    learned,
-    forgotten,
-    forgottenRate: learned === 0 ? 0 : Math.round((forgotten / learned) * 100),
-  };
-}
-
 function FeedbackCohortCard({
   kind,
   metrics,
   testIdPrefix,
   icon,
+  learnedLabel = `${kind}词汇`,
 }: {
   kind: '新学' | '复习';
   metrics: LearningFeedbackMetrics;
   testIdPrefix: string;
   icon: ReactNode;
+  learnedLabel?: string;
 }) {
   return (
     <article className="feedback-cohort-card">
       <header><span>{icon}</span><strong>{kind}词汇</strong></header>
       <div className="feedback-cohort-metrics">
-        <div className="is-volume"><small>{kind}词汇</small><strong data-testid={`${testIdPrefix}-learned`}>{metrics.learned}</strong></div>
+        <div className="is-volume"><small data-testid={`${testIdPrefix}-learned-label`}>{learnedLabel}</small><strong data-testid={`${testIdPrefix}-learned`}>{metrics.learned}</strong></div>
         <div className="is-forgotten"><small>{kind}遗忘词汇</small><strong data-testid={`${testIdPrefix}-forgotten`}>{metrics.forgotten}</strong></div>
         <div className="is-forgotten"><small>{kind}遗忘率</small><strong data-testid={`${testIdPrefix}-forgotten-rate`}>{metrics.forgottenRate}%</strong></div>
       </div>
@@ -548,7 +534,7 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, revi
     const grades = Object.values(state.results);
     const reviewFixture = reviewDirect;
     const counts = reviewFixture
-      ? { correct: 7, partial: 1, wrong: 1, revealed: 1 }
+      ? { correct: 10, partial: 0, wrong: 0, revealed: 0 }
       : {
           correct: grades.filter((result) => result.grade === 'correct').length,
           partial: grades.filter((result) => result.grade === 'partial').length,
@@ -564,23 +550,23 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, revi
           reviewWords: { learned: 5, forgotten: 0, forgottenRate: 0 },
         }
       : {
-          newWords: calculateLearningFeedbackMetrics(state.results, CHALLENGE_WORDS.slice(0, 5)),
-          reviewWords: calculateLearningFeedbackMetrics(state.results, CHALLENGE_WORDS.slice(5, 10)),
+          newWords: calculateLearningFeedbackMetrics(state.results, NEW_LEARNING_WORD_IDS),
+          reviewWords: calculateLearningFeedbackMetrics(state.results, REVIEW_WORD_IDS),
         };
     return (
       <section className="standard-screen result-screen">
         <AppHeader uiId={uiId} title="本关结算" />
         <div className="success-orbit"><CheckIcon /></div><p className="eyebrow">LEVEL 1 COMPLETE</p><h1>本关完成</h1><p>{reviewFixture ? '评审样例：以下统计用于直接检查结算布局。' : '两页共 10 词已全部作答，结果来自本机演示状态。'}</p>
         <div className="result-score"><div><strong>{completed} / 10</strong><small>已完成</small></div><div><strong data-testid="result-core-hit">{counts.correct}</strong><small>核心词义命中</small></div><div><strong>80</strong><small>XP</small></div></div>
-        <div className="result-list"><span><CheckCircledIcon />正确 + 部分正确 <strong data-testid="result-correct-partial">{correctOrPartial}</strong></span><span><InfoCircledIcon />Partial / Wrong / Revealed <strong>{counts.partial} / {counts.wrong} / {counts.revealed}</strong></span><span><BookmarkIcon />加入复习 <strong data-testid="result-review">{needsReview}</strong></span></div>
+        <div className="result-list"><span><CheckCircledIcon />正确 + 部分正确 <strong data-testid="result-correct-partial">{correctOrPartial}</strong></span><span><InfoCircledIcon />Partial / Wrong / Revealed <strong data-testid="result-grade-breakdown">{counts.partial} / {counts.wrong} / {counts.revealed}</strong></span><span><BookmarkIcon />加入复习 <strong data-testid="result-review">{needsReview}</strong></span></div>
         <section className="learning-feedback-panel" aria-labelledby="learning-feedback-title">
           <div className="learning-feedback-heading">
             <span><BarChartIcon /></span>
             <div><h2 id="learning-feedback-title">新学与复习反馈</h2><p>Wrong / 不会计入遗忘，Partial 不计入。</p></div>
           </div>
           <div className="feedback-cohort-grid">
-            <FeedbackCohortCard kind="新学" metrics={learningFeedback.newWords} testIdPrefix="feedback-new" icon={<ReaderIcon />} />
-            <FeedbackCohortCard kind="复习" metrics={learningFeedback.reviewWords} testIdPrefix="feedback-review" icon={<ReloadIcon />} />
+            <FeedbackCohortCard kind="新学" metrics={learningFeedback.newWords} testIdPrefix="feedback-new" icon={<ReaderIcon />} learnedLabel="新学已完成词数" />
+            <FeedbackCohortCard kind="复习" metrics={learningFeedback.reviewWords} testIdPrefix="feedback-review" icon={<ReloadIcon />} learnedLabel="复习已完成词数" />
           </div>
         </section>
         <PrimaryButton onClick={() => routeWithinChallenge('UI-19')}>完成并返回今日</PrimaryButton>

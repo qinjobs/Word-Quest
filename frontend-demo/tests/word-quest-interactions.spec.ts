@@ -258,6 +258,10 @@ test('review feedback fixtures override business feedback without mutating resul
   await openUi(page, 'UI-18');
   await expect(page.getByText(/评审样例/)).toBeVisible();
   await expect(page.getByText('10 / 10')).toBeVisible();
+  await expect(page.getByTestId('result-core-hit')).toHaveText('10');
+  await expect(page.getByTestId('result-correct-partial')).toHaveText('10');
+  await expect(page.getByTestId('result-grade-breakdown')).toHaveText('0 / 0 / 0');
+  await expect(page.getByTestId('result-review')).toHaveText('0');
   await expect(page.getByTestId('feedback-new-learned')).toHaveText('5');
   await expect(page.getByTestId('feedback-new-forgotten')).toHaveText('0');
   await expect(page.getByTestId('feedback-new-forgotten-rate')).toHaveText('0%');
@@ -269,17 +273,29 @@ test('review feedback fixtures override business feedback without mutating resul
   expect(persisted.activeWordId).toBe('word-prejudice');
 });
 
-test('partial answers are completed learning but are not counted as forgotten', async ({ page }) => {
+test('mixed real answers calculate new and review feedback from completed word ids', async ({ page }) => {
   await page.goto('/');
   await enterChallenge(page);
-  await answerWords(page, ['区域', ...CORRECT_ANSWERS.slice(1, 5)]);
+  await answerWords(page, ['范围', '先入为主的看法', '完全无关']);
+  await page.getByRole('button', { name: '不会' }).click();
+  await page.getByRole('button', { name: '继续' }).click();
+  await answerWords(page, ['大蒜']);
   await page.getByRole('button', { name: '下一页' }).click();
   await answerWords(page, CORRECT_ANSWERS.slice(5));
 
   await expect(page.getByRole('heading', { name: '本关完成' })).toBeVisible();
+  await expect(page.getByTestId('result-core-hit')).toHaveText('7');
+  await expect(page.getByTestId('result-correct-partial')).toHaveText('8');
+  await expect(page.getByTestId('result-grade-breakdown')).toHaveText('1 / 1 / 1');
+  await expect(page.getByTestId('result-review')).toHaveText('2');
+  await expect(page.getByTestId('feedback-new-learned-label')).toHaveText('新学已完成词数');
   await expect(page.getByTestId('feedback-new-learned')).toHaveText('5');
-  await expect(page.getByTestId('feedback-new-forgotten')).toHaveText('0');
-  await expect(page.getByTestId('feedback-new-forgotten-rate')).toHaveText('0%');
+  await expect(page.getByTestId('feedback-new-forgotten')).toHaveText('2');
+  await expect(page.getByTestId('feedback-new-forgotten-rate')).toHaveText('40%');
+  await expect(page.getByTestId('feedback-review-learned-label')).toHaveText('复习已完成词数');
+  await expect(page.getByTestId('feedback-review-learned')).toHaveText('5');
+  await expect(page.getByTestId('feedback-review-forgotten')).toHaveText('0');
+  await expect(page.getByTestId('feedback-review-forgotten-rate')).toHaveText('0%');
 });
 
 test('progress overview labels cumulative feedback as local mock data', async ({ page }) => {
@@ -295,6 +311,8 @@ test('progress overview labels cumulative feedback as local mock data', async ({
   await expect(page.getByTestId('cumulative-today-total')).toHaveText('50');
   await expect(page.getByTestId('cumulative-round-progress')).toHaveText('13%');
   await expect(page.getByTestId('cumulative-feedback-note')).toContainText('本地 Mock 累计示例');
+  await expect(page.getByTestId('cumulative-review-learned-label')).toHaveText('复习词汇');
+  await expect(page.getByTestId('cumulative-new-learned-label')).toHaveText('新学词汇');
 });
 
 test('completed business state still renders a read-only page-zero review challenge', async ({ page }) => {
