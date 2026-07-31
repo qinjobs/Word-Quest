@@ -433,6 +433,51 @@ function TodayScreens({ uiId, navigate }: { uiId: UiId; navigate: Navigate }) {
 
 const GRADE_LABEL: Record<Grade, string> = { correct: 'Correct', partial: 'Partial', wrong: 'Wrong', revealed: 'Revealed' };
 
+interface LearningFeedbackMetrics {
+  learned: number;
+  forgotten: number;
+  forgottenRate: number;
+}
+
+function calculateLearningFeedbackMetrics(
+  results: DemoState['results'],
+  words: typeof CHALLENGE_WORDS,
+): LearningFeedbackMetrics {
+  const completedGrades = words
+    .map((word) => results[word.id]?.grade)
+    .filter((grade): grade is Grade => grade !== undefined);
+  const forgotten = completedGrades.filter((grade) => grade === 'wrong' || grade === 'revealed').length;
+  const learned = completedGrades.length;
+  return {
+    learned,
+    forgotten,
+    forgottenRate: learned === 0 ? 0 : Math.round((forgotten / learned) * 100),
+  };
+}
+
+function FeedbackCohortCard({
+  kind,
+  metrics,
+  testIdPrefix,
+  icon,
+}: {
+  kind: '新学' | '复习';
+  metrics: LearningFeedbackMetrics;
+  testIdPrefix: string;
+  icon: ReactNode;
+}) {
+  return (
+    <article className="feedback-cohort-card">
+      <header><span>{icon}</span><strong>{kind}词汇</strong></header>
+      <div className="feedback-cohort-metrics">
+        <div className="is-volume"><small>{kind}词汇</small><strong data-testid={`${testIdPrefix}-learned`}>{metrics.learned}</strong></div>
+        <div className="is-forgotten"><small>{kind}遗忘词汇</small><strong data-testid={`${testIdPrefix}-forgotten`}>{metrics.forgotten}</strong></div>
+        <div className="is-forgotten"><small>{kind}遗忘率</small><strong data-testid={`${testIdPrefix}-forgotten-rate`}>{metrics.forgottenRate}%</strong></div>
+      </div>
+    </article>
+  );
+}
+
 function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, reviewDirect, feedbackEnabled, voicePreviewMode, finishVoicePreview }: {
   uiId: UiId;
   state: DemoState;
@@ -513,12 +558,31 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, revi
     const completed = counts.correct + counts.partial + counts.wrong + counts.revealed;
     const correctOrPartial = counts.correct + counts.partial;
     const needsReview = counts.wrong + counts.revealed;
+    const learningFeedback = reviewFixture
+      ? {
+          newWords: { learned: 5, forgotten: 0, forgottenRate: 0 },
+          reviewWords: { learned: 5, forgotten: 0, forgottenRate: 0 },
+        }
+      : {
+          newWords: calculateLearningFeedbackMetrics(state.results, CHALLENGE_WORDS.slice(0, 5)),
+          reviewWords: calculateLearningFeedbackMetrics(state.results, CHALLENGE_WORDS.slice(5, 10)),
+        };
     return (
       <section className="standard-screen result-screen">
         <AppHeader uiId={uiId} title="本关结算" />
         <div className="success-orbit"><CheckIcon /></div><p className="eyebrow">LEVEL 1 COMPLETE</p><h1>本关完成</h1><p>{reviewFixture ? '评审样例：以下统计用于直接检查结算布局。' : '两页共 10 词已全部作答，结果来自本机演示状态。'}</p>
         <div className="result-score"><div><strong>{completed} / 10</strong><small>已完成</small></div><div><strong data-testid="result-core-hit">{counts.correct}</strong><small>核心词义命中</small></div><div><strong>80</strong><small>XP</small></div></div>
         <div className="result-list"><span><CheckCircledIcon />正确 + 部分正确 <strong data-testid="result-correct-partial">{correctOrPartial}</strong></span><span><InfoCircledIcon />Partial / Wrong / Revealed <strong>{counts.partial} / {counts.wrong} / {counts.revealed}</strong></span><span><BookmarkIcon />加入复习 <strong data-testid="result-review">{needsReview}</strong></span></div>
+        <section className="learning-feedback-panel" aria-labelledby="learning-feedback-title">
+          <div className="learning-feedback-heading">
+            <span><BarChartIcon /></span>
+            <div><h2 id="learning-feedback-title">新学与复习反馈</h2><p>Wrong / 不会计入遗忘，Partial 不计入。</p></div>
+          </div>
+          <div className="feedback-cohort-grid">
+            <FeedbackCohortCard kind="新学" metrics={learningFeedback.newWords} testIdPrefix="feedback-new" icon={<ReaderIcon />} />
+            <FeedbackCohortCard kind="复习" metrics={learningFeedback.reviewWords} testIdPrefix="feedback-review" icon={<ReloadIcon />} />
+          </div>
+        </section>
         <PrimaryButton onClick={() => routeWithinChallenge('UI-19')}>完成并返回今日</PrimaryButton>
       </section>
     );
@@ -646,7 +710,7 @@ function VocabularyScreens({ uiId, navigate, customListName, setCustomListName, 
 
 function ProgressScreens({ uiId, navigate }: { uiId: UiId; navigate: Navigate }) {
   const header = <AppHeader uiId={uiId} title={TITLE_BY_ID[uiId]} onBack={uiId === 'UI-27' ? undefined : () => navigate('UI-27')} />;
-  if (uiId === 'UI-27') return <section className="standard-screen progress-screen">{header}<div className="screen-heading"><p className="eyebrow">PROGRESS</p><h1>学习进度</h1><p>本地演示数据，不代表真实 FSRS 排程。</p></div><div className="mastery-hero"><div><strong>128</strong><small>已掌握词</small></div><span>本周 +34</span></div><div className="metric-grid"><div><CheckCircledIcon /><strong>86%</strong><small>核心词义命中率</small></div><div><LapTimerIcon /><strong>5.2m</strong><small>平均每日用时</small></div><div><RocketIcon /><strong>7 天</strong><small>当前连续学习</small></div><div><BookmarkIcon /><strong>12</strong><small>待强化词</small></div></div><button className="list-card compact-card" type="button" onClick={() => navigate('UI-28')}><span className="list-icon warm"><ExclamationTriangleIcon /></span><div><strong>易错词</strong><p>12 个词需要再次练习</p></div><ChevronRightIcon /></button><BottomNav active="progress" navigate={navigate} /></section>;
+  if (uiId === 'UI-27') return <section className="standard-screen progress-screen">{header}<div className="screen-heading"><p className="eyebrow">PROGRESS</p><h1>学习进度</h1><p>本地演示数据，不代表真实 FSRS 排程。</p></div><div className="mastery-hero"><div><strong>128</strong><small>已掌握词</small></div><span>本周 +34</span></div><div className="metric-grid"><div><CheckCircledIcon /><strong>86%</strong><small>核心词义命中率</small></div><div><LapTimerIcon /><strong>5.2m</strong><small>平均每日用时</small></div><div><RocketIcon /><strong>7 天</strong><small>当前连续学习</small></div><div><BookmarkIcon /><strong>12</strong><small>待强化词</small></div></div><section className="cumulative-feedback-panel" aria-labelledby="cumulative-feedback-title"><div className="learning-feedback-heading"><span><BarChartIcon /></span><div><h2 id="cumulative-feedback-title">累计学习反馈</h2><p data-testid="cumulative-feedback-note">本地 Mock 累计示例，不代表实时数据。</p></div></div><div className="cumulative-summary"><div><small>今日共识记词汇</small><strong data-testid="cumulative-today-total">50</strong></div><div><small>当前轮次进度</small><strong data-testid="cumulative-round-progress">13%</strong></div></div><div className="feedback-cohort-grid"><FeedbackCohortCard kind="复习" metrics={{ learned: 236, forgotten: 10, forgottenRate: 4 }} testIdPrefix="cumulative-review" icon={<ReloadIcon />} /><FeedbackCohortCard kind="新学" metrics={{ learned: 40, forgotten: 0, forgottenRate: 0 }} testIdPrefix="cumulative-new" icon={<ReaderIcon />} /></div></section><button className="list-card compact-card" type="button" onClick={() => navigate('UI-28')}><span className="list-icon warm"><ExclamationTriangleIcon /></span><div><strong>易错词</strong><p>12 个词需要再次练习</p></div><ChevronRightIcon /></button><BottomNav active="progress" navigate={navigate} /></section>;
   if (uiId === 'UI-28') return <section className="standard-screen mistakes-screen">{header}<div className="screen-heading compact"><p className="eyebrow">REVIEW QUEUE</p><h1>易错词</h1><p>按最近本地作答结果排序。</p></div><div className="mistake-list">{CHALLENGE_WORDS.slice(0, 5).map((word, index) => <button type="button" key={word.id} onClick={() => navigate('UI-29')}><span className={index < 2 ? 'risk-high' : 'risk-mid'}>{index < 2 ? '高频错' : '待巩固'}</span><div><strong>{word.lemma}</strong><small>{word.definition}</small></div><span>{Math.max(2, 6 - index)} 次</span><ChevronRightIcon /></button>)}</div><PrimaryButton onClick={() => navigate('UI-08')}>开始 5 词强化</PrimaryButton></section>;
   return <section className="standard-screen word-progress-screen">{header}<div className="word-progress-title"><p className="eyebrow">WORD MASTERY</p><h1>range</h1><span>/reɪndʒ/ · noun</span></div><div className="mastery-dial"><strong>72%</strong><small>掌握度</small></div><div className="timeline"><div><span><CheckIcon /></span><div><strong>核心词义命中</strong><small>今天 09:24 · 置信度 0.97</small></div></div><div><span><InfoCircledIcon /></span><div><strong>相关概念，仍需补全</strong><small>昨天 18:42 · Partial</small></div></div><div><span><ClockIcon /></span><div><strong>首次加入词单</strong><small>7 月 28 日 · 核心 500</small></div></div></div><div className="next-review"><small>下次复习</small><strong>明天 08:00</strong><p>本时间为 Mock 计划，不是实时 FSRS 结果。</p></div></section>;
 }

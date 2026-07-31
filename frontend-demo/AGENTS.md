@@ -77,3 +77,4 @@ When any text-entry control loses focus, dismiss the simulated keyboard. If the 
 - Match the supplied deep-green five-word reference while preserving the mobile runtime.
 - UI-01 through UI-37 must all be reachable from the review navigator.
 - The demo is deterministic and local-only; never label mock SMS, STT, AI, FSRS, or sync as live.
+- The learning-feedback result page must show new-learning and review word counts, forgotten-word counts, and forgotten rates together; Wrong and revealed/不会 count as forgotten while Partial does not.

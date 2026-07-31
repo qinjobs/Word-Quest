@@ -89,6 +89,12 @@ test('ten wrong answers produce accurate zero-hit settlement statistics', async 
   await expect(page.getByTestId('result-core-hit')).toHaveText('0');
   await expect(page.getByTestId('result-correct-partial')).toHaveText('0');
   await expect(page.getByTestId('result-review')).toHaveText('10');
+  await expect(page.getByTestId('feedback-new-learned')).toHaveText('5');
+  await expect(page.getByTestId('feedback-new-forgotten')).toHaveText('5');
+  await expect(page.getByTestId('feedback-new-forgotten-rate')).toHaveText('100%');
+  await expect(page.getByTestId('feedback-review-learned')).toHaveText('5');
+  await expect(page.getByTestId('feedback-review-forgotten')).toHaveText('5');
+  await expect(page.getByTestId('feedback-review-forgotten-rate')).toHaveText('100%');
 });
 
 test('core demo controls expose observable local behavior', async ({ page }) => {
@@ -196,6 +202,12 @@ test('completed level can run an isolated voice preview and return to device set
   await page.getByRole('button', { name: '下一页' }).click();
   await answerWords(page, CORRECT_ANSWERS.slice(5));
   await expect(page.getByRole('heading', { name: '本关完成' })).toBeVisible();
+  await expect(page.getByTestId('feedback-new-learned')).toHaveText('5');
+  await expect(page.getByTestId('feedback-new-forgotten')).toHaveText('0');
+  await expect(page.getByTestId('feedback-new-forgotten-rate')).toHaveText('0%');
+  await expect(page.getByTestId('feedback-review-learned')).toHaveText('5');
+  await expect(page.getByTestId('feedback-review-forgotten')).toHaveText('0');
+  await expect(page.getByTestId('feedback-review-forgotten-rate')).toHaveText('0%');
 
   await openUi(page, 'UI-32');
   await page.getByRole('button', { name: '体验语音 Mock' }).click();
@@ -246,9 +258,43 @@ test('review feedback fixtures override business feedback without mutating resul
   await openUi(page, 'UI-18');
   await expect(page.getByText(/评审样例/)).toBeVisible();
   await expect(page.getByText('10 / 10')).toBeVisible();
+  await expect(page.getByTestId('feedback-new-learned')).toHaveText('5');
+  await expect(page.getByTestId('feedback-new-forgotten')).toHaveText('0');
+  await expect(page.getByTestId('feedback-new-forgotten-rate')).toHaveText('0%');
+  await expect(page.getByTestId('feedback-review-learned')).toHaveText('5');
+  await expect(page.getByTestId('feedback-review-forgotten')).toHaveText('0');
+  await expect(page.getByTestId('feedback-review-forgotten-rate')).toHaveText('0%');
   const persisted = await page.evaluate(() => JSON.parse(localStorage.getItem('word-quest-demo-state-v1') ?? '{}'));
   expect(Object.keys(persisted.results ?? {})).toHaveLength(1);
   expect(persisted.activeWordId).toBe('word-prejudice');
+});
+
+test('partial answers are completed learning but are not counted as forgotten', async ({ page }) => {
+  await page.goto('/');
+  await enterChallenge(page);
+  await answerWords(page, ['区域', ...CORRECT_ANSWERS.slice(1, 5)]);
+  await page.getByRole('button', { name: '下一页' }).click();
+  await answerWords(page, CORRECT_ANSWERS.slice(5));
+
+  await expect(page.getByRole('heading', { name: '本关完成' })).toBeVisible();
+  await expect(page.getByTestId('feedback-new-learned')).toHaveText('5');
+  await expect(page.getByTestId('feedback-new-forgotten')).toHaveText('0');
+  await expect(page.getByTestId('feedback-new-forgotten-rate')).toHaveText('0%');
+});
+
+test('progress overview labels cumulative feedback as local mock data', async ({ page }) => {
+  await page.goto('/?review=1');
+  await openUi(page, 'UI-27');
+
+  await expect(page.getByTestId('cumulative-review-learned')).toHaveText('236');
+  await expect(page.getByTestId('cumulative-review-forgotten')).toHaveText('10');
+  await expect(page.getByTestId('cumulative-review-forgotten-rate')).toHaveText('4%');
+  await expect(page.getByTestId('cumulative-new-learned')).toHaveText('40');
+  await expect(page.getByTestId('cumulative-new-forgotten')).toHaveText('0');
+  await expect(page.getByTestId('cumulative-new-forgotten-rate')).toHaveText('0%');
+  await expect(page.getByTestId('cumulative-today-total')).toHaveText('50');
+  await expect(page.getByTestId('cumulative-round-progress')).toHaveText('13%');
+  await expect(page.getByTestId('cumulative-feedback-note')).toContainText('本地 Mock 累计示例');
 });
 
 test('completed business state still renders a read-only page-zero review challenge', async ({ page }) => {
