@@ -40,6 +40,7 @@ import {
 } from '@radix-ui/react-icons';
 import {
   type Dispatch,
+  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   createContext,
   useCallback,
@@ -88,6 +89,38 @@ const NAV_IDS = new Set([
   'UI-27', 'UI-28', 'UI-29', 'UI-30', 'UI-31', 'UI-32', 'UI-33', 'UI-34',
 ]);
 const ScreenHelpContext = createContext<() => void>(() => undefined);
+const REVIEW_CHALLENGE_STATE = createInitialState();
+
+function moveRadioSelection<T extends string | number>(
+  event: ReactKeyboardEvent<HTMLButtonElement>,
+  values: readonly T[],
+  select: (value: T) => void,
+) {
+  const group = event.currentTarget.closest('[role="radiogroup"]');
+  const radios = group
+    ? Array.from(group.querySelectorAll<HTMLButtonElement>('[role="radio"]'))
+    : [];
+  const currentIndex = radios.indexOf(event.currentTarget);
+  if (currentIndex < 0 || values.length === 0) return;
+
+  let nextIndex: number | null = null;
+  if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+    nextIndex = (currentIndex + 1) % values.length;
+  } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+    nextIndex = (currentIndex - 1 + values.length) % values.length;
+  } else if (event.key === 'Home') {
+    nextIndex = 0;
+  } else if (event.key === 'End') {
+    nextIndex = values.length - 1;
+  }
+
+  if (nextIndex === null) return;
+  event.preventDefault();
+  const nextValue = values[nextIndex];
+  if (nextValue === undefined) return;
+  select(nextValue);
+  radios[nextIndex]?.focus();
+}
 
 function getResumeScreen(state: DemoState): UiId {
   if (!state.authenticated) return 'UI-02';
@@ -308,7 +341,18 @@ function AuthScreens({ uiId, state, dispatch, navigate, reviewDirect }: {
         <AppHeader uiId={uiId} title="年级选择" />
         <div className="step-counter">步骤 2 / 4</div><h1>你现在处于哪个学段？</h1><p>年级只影响本地演示中的词单推荐。</p>
         <div className="option-grid" role="radiogroup" aria-label="选择学段">
-          {GRADE_BANDS.map((grade) => <button role="radio" aria-checked={state.gradeBand === grade} className={state.gradeBand === grade ? 'is-selected' : ''} type="button" key={grade} onClick={() => dispatch({ type: 'SET_GRADE_BAND', gradeBand: grade })}><span>{grade}</span><small>{grade === '小学' ? '基础启蒙' : grade === '初中' ? '核心积累' : '升学强化'}</small>{state.gradeBand === grade ? <CheckCircledIcon /> : null}</button>)}
+          {GRADE_BANDS.map((grade, index) => (
+            <button
+              role="radio"
+              aria-checked={state.gradeBand === grade}
+              tabIndex={state.gradeBand === grade || (state.gradeBand === null && index === 0) ? 0 : -1}
+              className={state.gradeBand === grade ? 'is-selected' : ''}
+              type="button"
+              key={grade}
+              onClick={() => dispatch({ type: 'SET_GRADE_BAND', gradeBand: grade })}
+              onKeyDown={(event) => moveRadioSelection(event, GRADE_BANDS, (gradeBand) => dispatch({ type: 'SET_GRADE_BAND', gradeBand }))}
+            ><span>{grade}</span><small>{grade === '小学' ? '基础启蒙' : grade === '初中' ? '核心积累' : '升学强化'}</small>{state.gradeBand === grade ? <CheckCircledIcon /> : null}</button>
+          ))}
         </div>
         <PrimaryButton disabled={!state.gradeBand} onClick={() => navigate('UI-05')}>下一步</PrimaryButton>
       </section>
@@ -321,7 +365,7 @@ function AuthScreens({ uiId, state, dispatch, navigate, reviewDirect }: {
         <AppHeader uiId={uiId} title="每日词量设置" onBack={() => navigate('UI-04')} />
         <div className="step-counter">步骤 3 / 4</div><h1>每天准备学习多少词？</h1><p>建议从 10 词开始，约 5 分钟完成。</p>
         <div className="goal-grid" role="radiogroup" aria-label="选择每日词量">
-          {DAILY_GOALS.map((goal) => <button role="radio" aria-checked={state.dailyGoal === goal} className={state.dailyGoal === goal ? 'is-selected' : ''} type="button" key={goal} onClick={() => dispatch({ type: 'SET_DAILY_GOAL', dailyGoal: goal })}><strong>每天 {goal} 词</strong><small>预计 {Math.ceil(goal / 2)} 分钟</small>{state.dailyGoal === goal ? <CheckIcon /> : null}</button>)}
+          {DAILY_GOALS.map((goal) => <button role="radio" aria-checked={state.dailyGoal === goal} tabIndex={state.dailyGoal === goal ? 0 : -1} className={state.dailyGoal === goal ? 'is-selected' : ''} type="button" key={goal} onClick={() => dispatch({ type: 'SET_DAILY_GOAL', dailyGoal: goal })} onKeyDown={(event) => moveRadioSelection(event, DAILY_GOALS, (dailyGoal) => dispatch({ type: 'SET_DAILY_GOAL', dailyGoal }))}><strong>每天 {goal} 词</strong><small>预计 {Math.ceil(goal / 2)} 分钟</small>{state.dailyGoal === goal ? <CheckIcon /> : null}</button>)}
         </div>
         <PrimaryButton onClick={() => navigate('UI-06')}>下一步</PrimaryButton>
       </section>
@@ -333,9 +377,12 @@ function AuthScreens({ uiId, state, dispatch, navigate, reviewDirect }: {
       <AppHeader uiId={uiId} title="设备能力检测" onBack={() => navigate('UI-05')} />
       <div className="step-counter">步骤 4 / 4</div><h1>选择作答能力</h1><p>所有语音能力均为状态演示，不访问真实麦克风或 STT。</p>
       <div className="capability-list" role="radiogroup" aria-label="选择语音模式">
-        <button role="radio" aria-checked={state.speechMode === 'hybrid'} className={state.speechMode === 'hybrid' ? 'is-selected' : ''} type="button" onClick={() => dispatch({ type: 'SET_SPEECH_MODE', speechMode: 'hybrid' })}><MobileIcon /><span><strong>在线语音 + 文字降级</strong><small>推荐。语音不可用时切换文字</small></span><CheckCircledIcon /></button>
-        <button role="radio" aria-checked={state.speechMode === 'online'} className={state.speechMode === 'online' ? 'is-selected' : ''} type="button" onClick={() => dispatch({ type: 'SET_SPEECH_MODE', speechMode: 'online' })}><GlobeIcon /><span><strong>仅在线语音</strong><small>本 DEMO 仅展示转写阶段</small></span><CheckCircledIcon /></button>
-        <button role="radio" aria-checked={state.speechMode === 'offline'} className={state.speechMode === 'offline' ? 'is-selected' : ''} type="button" onClick={() => dispatch({ type: 'SET_SPEECH_MODE', speechMode: 'offline' })}><KeyboardIcon /><span><strong>离线文字模式</strong><small>完全使用中文文字作答</small></span><CheckCircledIcon /></button>
+        {SPEECH_MODES.map((mode) => (
+          <button role="radio" aria-checked={state.speechMode === mode} tabIndex={state.speechMode === mode ? 0 : -1} className={state.speechMode === mode ? 'is-selected' : ''} type="button" key={mode} onClick={() => dispatch({ type: 'SET_SPEECH_MODE', speechMode: mode })} onKeyDown={(event) => moveRadioSelection(event, SPEECH_MODES, (speechMode) => dispatch({ type: 'SET_SPEECH_MODE', speechMode }))}>
+            {mode === 'hybrid' ? <MobileIcon /> : mode === 'online' ? <GlobeIcon /> : <KeyboardIcon />}
+            <span><strong>{mode === 'hybrid' ? '在线语音 + 文字降级' : mode === 'online' ? '仅在线语音' : '离线文字模式'}</strong><small>{mode === 'hybrid' ? '推荐。语音不可用时切换文字' : mode === 'online' ? '本 DEMO 仅展示转写阶段' : '完全使用中文文字作答'}</small></span><CheckCircledIcon />
+          </button>
+        ))}
       </div>
       <PrimaryButton onClick={() => { dispatch({ type: 'COMPLETE_ONBOARDING' }); navigate('UI-07'); }}>完成设置</PrimaryButton>
       <p className="mock-note"><InfoCircledIcon />能力检测为确定性 Mock，不代表真实设备结果</p>
@@ -386,11 +433,12 @@ function TodayScreens({ uiId, navigate }: { uiId: UiId; navigate: Navigate }) {
 
 const GRADE_LABEL: Record<Grade, string> = { correct: 'Correct', partial: 'Partial', wrong: 'Wrong', revealed: 'Revealed' };
 
-function ChallengeScreen({ uiId, state, dispatch, navigate, reviewDirect, feedbackEnabled, voicePreviewMode, finishVoicePreview }: {
+function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, reviewDirect, feedbackEnabled, voicePreviewMode, finishVoicePreview }: {
   uiId: UiId;
   state: DemoState;
   dispatch: Dispatch<DemoAction>;
   navigate: Navigate;
+  reviewNavigate: Navigate;
   reviewDirect: boolean;
   feedbackEnabled: boolean;
   voicePreviewMode: boolean;
@@ -402,10 +450,21 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewDirect, feedba
   const [transcript, setTranscript] = useState('范围');
   const [pronunciationStatus, setPronunciationStatus] = useState<'idle' | 'playing' | 'done'>('idle');
   const [feedback, setFeedback] = useState<{ grade: Grade; definition: string; feedback: string } | null>(null);
-  const visibleWords = selectVisibleWords(state);
-  const activeWord = visibleWords.find((word) => state.wordStates[word.id] === 'active');
+  const challengeState = reviewDirect ? REVIEW_CHALLENGE_STATE : state;
+  const visibleWords = selectVisibleWords(challengeState);
+  const activeWord = visibleWords.find((word) => challengeState.wordStates[word.id] === 'active');
   const voiceWord = activeWord ?? ((voicePreviewMode || reviewDirect) ? CHALLENGE_WORDS[0] : undefined);
-  const pageComplete = visibleWords.every((word) => ['correct', 'partial', 'wrong', 'revealed'].includes(state.wordStates[word.id]));
+  const pageComplete = visibleWords.every((word) => ['correct', 'partial', 'wrong', 'revealed'].includes(challengeState.wordStates[word.id]));
+  const routeWithinChallenge = reviewDirect ? reviewNavigate : navigate;
+  const exitChallengeFlow = useCallback((target: UiId) => {
+    keyboard.hide();
+    if (voicePreviewMode) {
+      finishVoicePreview();
+      navigate('UI-32');
+      return;
+    }
+    routeWithinChallenge(target);
+  }, [finishVoicePreview, keyboard, navigate, routeWithinChallenge, voicePreviewMode]);
 
   useEffect(() => {
     if (pronunciationStatus !== 'playing') return undefined;
@@ -419,9 +478,9 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewDirect, feedba
 
   useEffect(() => {
     if (reviewDirect || uiId !== 'UI-11') return undefined;
-    const timer = window.setTimeout(() => navigate('UI-12'), 650);
+    const timer = window.setTimeout(() => routeWithinChallenge('UI-12'), 650);
     return () => window.clearTimeout(timer);
-  }, [navigate, reviewDirect, uiId]);
+  }, [reviewDirect, routeWithinChallenge, uiId]);
 
   useEffect(() => {
     if (reviewDirect || uiId !== 'UI-13' || !voiceWord) return undefined;
@@ -432,18 +491,13 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewDirect, feedba
       }
       if (feedbackEnabled) {
         setFeedback({ grade: result.grade, definition: voiceWord.definition, feedback: result.feedback });
-        navigate(result.grade === 'correct' ? 'UI-14' : result.grade === 'partial' ? 'UI-15' : 'UI-16');
+        routeWithinChallenge(result.grade === 'correct' ? 'UI-14' : result.grade === 'partial' ? 'UI-15' : 'UI-16');
       } else {
-        if (voicePreviewMode) {
-          finishVoicePreview();
-          navigate('UI-32');
-        } else {
-          navigate(Object.keys(state.results).length + 1 >= 10 ? 'UI-18' : 'UI-09');
-        }
+        exitChallengeFlow(Object.keys(state.results).length + 1 >= 10 ? 'UI-18' : 'UI-09');
       }
     }, 650);
     return () => window.clearTimeout(timer);
-  }, [activeWord, dispatch, feedbackEnabled, finishVoicePreview, navigate, reviewDirect, state.results, transcript, uiId, voicePreviewMode, voiceWord]);
+  }, [activeWord, dispatch, exitChallengeFlow, feedbackEnabled, reviewDirect, routeWithinChallenge, state.results, transcript, uiId, voicePreviewMode, voiceWord]);
 
   if (uiId === 'UI-18') {
     const grades = Object.values(state.results);
@@ -465,7 +519,7 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewDirect, feedba
         <div className="success-orbit"><CheckIcon /></div><p className="eyebrow">LEVEL 1 COMPLETE</p><h1>本关完成</h1><p>{reviewFixture ? '评审样例：以下统计用于直接检查结算布局。' : '两页共 10 词已全部作答，结果来自本机演示状态。'}</p>
         <div className="result-score"><div><strong>{completed} / 10</strong><small>已完成</small></div><div><strong data-testid="result-core-hit">{counts.correct}</strong><small>核心词义命中</small></div><div><strong>80</strong><small>XP</small></div></div>
         <div className="result-list"><span><CheckCircledIcon />正确 + 部分正确 <strong data-testid="result-correct-partial">{correctOrPartial}</strong></span><span><InfoCircledIcon />Partial / Wrong / Revealed <strong>{counts.partial} / {counts.wrong} / {counts.revealed}</strong></span><span><BookmarkIcon />加入复习 <strong data-testid="result-review">{needsReview}</strong></span></div>
-        <PrimaryButton onClick={() => navigate('UI-19')}>完成并返回今日</PrimaryButton>
+        <PrimaryButton onClick={() => routeWithinChallenge('UI-19')}>完成并返回今日</PrimaryButton>
       </section>
     );
   }
@@ -482,61 +536,55 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewDirect, feedba
     if (!activeWord || !answer.trim()) return;
     keyboard.hide();
     const result = scoreAnswer(activeWord, answer);
-    dispatch({ type: 'ANSWER_WORD', wordId: activeWord.id, answer });
+    if (!reviewDirect) dispatch({ type: 'ANSWER_WORD', wordId: activeWord.id, answer });
     setAnswer('');
     setAnswerMode(false);
-    if (feedbackEnabled) {
+    if (reviewDirect || feedbackEnabled) {
       setFeedback({ grade: result.grade, definition: activeWord.definition, feedback: result.feedback });
-      navigate(result.grade === 'correct' ? 'UI-14' : result.grade === 'partial' ? 'UI-15' : 'UI-16');
+      routeWithinChallenge(result.grade === 'correct' ? 'UI-14' : result.grade === 'partial' ? 'UI-15' : 'UI-16');
     } else {
-      navigate(Object.keys(state.results).length + 1 >= 10 ? 'UI-18' : 'UI-09');
+      routeWithinChallenge(Object.keys(state.results).length + 1 >= 10 ? 'UI-18' : 'UI-09');
     }
   };
 
   const reveal = () => {
     if (!activeWord) return;
     const result = scoreAnswer(activeWord, '', true);
-    dispatch({ type: 'REVEAL_WORD', wordId: activeWord.id });
-    if (feedbackEnabled) {
+    if (!reviewDirect) dispatch({ type: 'REVEAL_WORD', wordId: activeWord.id });
+    if (reviewDirect || feedbackEnabled) {
       setFeedback({ grade: 'revealed', definition: activeWord.definition, feedback: result.feedback });
-      navigate('UI-17');
+      routeWithinChallenge('UI-17');
     } else {
-      navigate(Object.keys(state.results).length + 1 >= 10 ? 'UI-18' : 'UI-09');
+      routeWithinChallenge(Object.keys(state.results).length + 1 >= 10 ? 'UI-18' : 'UI-09');
     }
   };
 
   const continueAfterFeedback = () => {
     setFeedback(null);
-    if (voicePreviewMode) {
-      finishVoicePreview();
-      navigate('UI-32');
-    } else if (state.levelComplete) navigate('UI-18'); else navigate('UI-09');
+    if (voicePreviewMode) exitChallengeFlow('UI-32');
+    else if (reviewDirect) routeWithinChallenge('UI-09');
+    else if (state.levelComplete) routeWithinChallenge('UI-18');
+    else routeWithinChallenge('UI-09');
   };
 
   const cancelVoiceFlow = () => {
-    keyboard.hide();
-    if (voicePreviewMode || !activeWord) {
-      finishVoicePreview();
-      navigate('UI-32');
-    } else {
-      navigate('UI-09');
-    }
+    exitChallengeFlow(!activeWord && !reviewDirect ? 'UI-32' : 'UI-09');
   };
 
-  const challengeTitle = state.wordPage === 0 ? '第 1 页 · 5 词' : '第 2 页 · 5 词';
+  const challengeTitle = challengeState.wordPage === 0 ? '第 1 页 · 5 词' : '第 2 页 · 5 词';
   return (
     <section className="challenge-screen">
-      <AppHeader uiId={uiId} title={TITLE_BY_ID[uiId] || challengeTitle} inverse onBack={() => navigate('UI-08')} />
-      <div className="challenge-meta"><div><p>本关 10 词</p><h1>{challengeTitle}</h1></div><span>{Object.keys(state.results).length} / 10</span></div>
-      <div className="page-progress"><span style={{ width: `${Math.max(5, Object.keys(state.results).length * 10)}%` }} /></div>
+      <AppHeader uiId={uiId} title={TITLE_BY_ID[uiId] || challengeTitle} inverse onBack={() => exitChallengeFlow('UI-08')} />
+      <div className="challenge-meta"><div><p>本关 10 词</p><h1>{challengeTitle}</h1></div><span>{Object.keys(challengeState.results).length} / 10</span></div>
+      <div className="page-progress"><span style={{ width: `${Math.max(5, Object.keys(challengeState.results).length * 10)}%` }} /></div>
       <div className="word-stack">
         {visibleWords.map((word, index) => {
-          const wordState = state.wordStates[word.id];
+          const wordState = challengeState.wordStates[word.id];
           const active = wordState === 'active';
           const completed = ['correct', 'partial', 'wrong', 'revealed'].includes(wordState);
           return (
             <article className={`word-row word-row--${wordState}`} data-testid="word-row" key={word.id}>
-              <div className="word-row__main"><span className="word-index">{state.wordPage * 5 + index + 1}</span><div><strong>{word.lemma}</strong>{active ? <small>{word.ipa} · {word.partOfSpeech}</small> : completed ? <small>{word.definition}</small> : null}</div>{completed ? <span className="word-grade">{GRADE_LABEL[wordState as Grade]}</span> : active ? <span className="active-dot">当前</span> : <span className="locked-dot" />}</div>
+              <div className="word-row__main"><span className="word-index">{challengeState.wordPage * 5 + index + 1}</span><div><strong>{word.lemma}</strong>{active ? <small>{word.ipa} · {word.partOfSpeech}</small> : completed ? <small>{word.definition}</small> : null}</div>{completed ? <span className="word-grade">{GRADE_LABEL[wordState as Grade]}</span> : active ? <span className="active-dot">当前</span> : <span className="locked-dot" />}</div>
               {active && uiId === 'UI-09' ? (
                 <div className="active-panel">
                   <button className="pronounce-button" type="button" onClick={() => setPronunciationStatus('playing')}><SpeakerLoudIcon />播放发音 <small>Mock 音频</small></button>
@@ -544,7 +592,7 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewDirect, feedba
                   {answerMode ? (
                     <div className="answer-editor"><Field id="answer-word" label="中文词义" value={answer} onChange={setAnswer} placeholder="输入你理解的中文含义" /><div className="inline-actions"><button type="button" onClick={() => { keyboard.hide(); setAnswerMode(false); }}>取消</button><button className="confirm-button" type="button" disabled={!answer.trim()} onClick={submitText}><CheckIcon />确认答案</button></div></div>
                   ) : (
-                    <div className="answer-actions"><button type="button" onClick={() => setAnswerMode(true)}><Pencil2Icon />文字作答</button><button type="button" onClick={() => navigate('UI-10')}><SpeakerLoudIcon />语音作答</button><button className="skip-button" type="button" onClick={reveal}>不会</button></div>
+                    <div className="answer-actions"><button type="button" onClick={() => setAnswerMode(true)}><Pencil2Icon />文字作答</button><button type="button" onClick={() => routeWithinChallenge('UI-10')}><SpeakerLoudIcon />语音作答</button><button className="skip-button" type="button" onClick={reveal}>不会</button></div>
                   )}
                 </div>
               ) : null}
@@ -553,12 +601,12 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewDirect, feedba
         })}
       </div>
 
-      {uiId === 'UI-10' ? <div className="voice-card voice-card--recording"><span className="voice-orbit"><StopIcon /></span><p className="eyebrow">RECORDING · MOCK</p><h2>正在录音</h2><p>请说出当前单词的中文词义。演示不会访问麦克风。</p><div className="voice-bars">{[38, 72, 54, 88, 62, 46, 76].map((height) => <span key={String(height)} style={{ height }} />)}</div><button className="primary-button" type="button" onClick={() => navigate('UI-11')}>停止录音</button><button className="text-button inverse" type="button" onClick={cancelVoiceFlow}>取消</button></div> : null}
+      {uiId === 'UI-10' ? <div className="voice-card voice-card--recording"><span className="voice-orbit"><StopIcon /></span><p className="eyebrow">RECORDING · MOCK</p><h2>正在录音</h2><p>请说出当前单词的中文词义。演示不会访问麦克风。</p><div className="voice-bars">{[38, 72, 54, 88, 62, 46, 76].map((height) => <span key={String(height)} style={{ height }} />)}</div><button className="primary-button" type="button" onClick={() => routeWithinChallenge('UI-11')}>停止录音</button><button className="text-button inverse" type="button" onClick={cancelVoiceFlow}>取消</button></div> : null}
       {uiId === 'UI-11' ? <div className="voice-card"><UpdateIcon className="voice-loader spin" /><p className="eyebrow">TRANSCRIBING · MOCK</p><h2>正在转写中文</h2><p>本地确定性流程正在准备演示文本“{transcript}”。</p><button className="text-button inverse" type="button" onClick={cancelVoiceFlow}>取消转写</button></div> : null}
-      {uiId === 'UI-12' ? <div className="voice-card confirm-transcript"><p className="eyebrow">CONFIRM TRANSCRIPT</p><h2>确认转写文本</h2><Field id="transcript" label="确认中文转写" value={transcript} onChange={setTranscript} /><button className="primary-button" type="button" onClick={() => { keyboard.hide(); navigate('UI-13'); }}>确认并评分</button><button className="text-button inverse" type="button" onClick={() => navigate('UI-10')}>重新录音</button></div> : null}
+      {uiId === 'UI-12' ? <div className="voice-card confirm-transcript"><p className="eyebrow">CONFIRM TRANSCRIPT</p><h2>确认转写文本</h2><Field id="transcript" label="确认中文转写" value={transcript} onChange={setTranscript} /><button className="primary-button" type="button" onClick={() => { keyboard.hide(); routeWithinChallenge('UI-13'); }}>确认并评分</button><button className="text-button inverse" type="button" onClick={() => routeWithinChallenge('UI-10')}>重新录音</button></div> : null}
       {uiId === 'UI-13' ? <div className="voice-card"><UpdateIcon className="voice-loader spin" /><p className="eyebrow">EVALUATING · LOCAL MOCK</p><h2>正在评测词义</h2><p>使用本地固定规则比对标准义、可接受表达和冲突概念。</p><button className="text-button inverse" type="button" onClick={cancelVoiceFlow}>{voicePreviewMode || !activeWord ? '取消并返回设备设置' : '取消并返回单词作答'}</button></div> : null}
       {displayedFeedback ? <div className={`feedback-card feedback-card--${displayedFeedback.grade}`} data-testid="answer-feedback" role="status" aria-live="polite"><div className="feedback-heading"><span>{displayedFeedback.grade === 'correct' ? <CheckCircledIcon /> : displayedFeedback.grade === 'partial' ? <InfoCircledIcon /> : <ExclamationTriangleIcon />}</span><div><small>本地规则结果</small><h2>{GRADE_LABEL[displayedFeedback.grade]}</h2></div></div><p>{displayedFeedback.feedback}</p><div className="definition-answer"><small>标准词义</small><strong>{displayedFeedback.definition}</strong></div><button className="primary-button" type="button" onClick={continueAfterFeedback}>继续</button></div> : null}
-      {pageComplete && !displayedFeedback && !state.levelComplete ? <button className="next-page-button" type="button" onClick={() => { dispatch({ type: 'GO_TO_WORD_PAGE', page: 1 }); navigate('UI-09'); }}>下一页<ArrowRightIcon /></button> : null}
+      {pageComplete && !displayedFeedback && !challengeState.levelComplete ? <button className="next-page-button" type="button" onClick={() => { if (reviewDirect) return; dispatch({ type: 'GO_TO_WORD_PAGE', page: 1 }); routeWithinChallenge('UI-09'); }}>下一页<ArrowRightIcon /></button> : null}
       <p className="challenge-disclaimer">语音、转写和评分均为本地 Mock 状态，不连接真实服务。</p>
     </section>
   );
@@ -616,8 +664,8 @@ function SettingsScreens({ uiId, state, dispatch, navigate, openResetSheet, feed
 }) {
   const header = <AppHeader uiId={uiId} title={TITLE_BY_ID[uiId]} onBack={uiId === 'UI-30' ? undefined : () => navigate('UI-30')} />;
   if (uiId === 'UI-30') return <section className="standard-screen settings-screen">{header}<div className="profile-card"><span><PersonIcon /></span><div><strong>学习者 1380</strong><small>初中 · 连续 7 天</small></div><ChevronRightIcon /></div><div className="settings-list"><button type="button" onClick={() => navigate('UI-31')}><span><GearIcon /></span><div><strong>学习设置</strong><small>每日 {state.dailyGoal} 词 · 两页一关</small></div><ChevronRightIcon /></button><button type="button" onClick={() => navigate('UI-32')}><span><MobileIcon /></span><div><strong>语音与设备能力</strong><small>在线语音 + 文字降级</small></div><ChevronRightIcon /></button><button type="button" onClick={() => navigate('UI-33')}><span><IdCardIcon /></span><div><strong>账号与安全</strong><small>Mock 手机号与会话</small></div><ChevronRightIcon /></button><button type="button" onClick={() => navigate('UI-34')}><span><LockClosedIcon /></span><div><strong>隐私与数据</strong><small>本地存储、导出与重置</small></div><ChevronRightIcon /></button></div><div className="settings-list"><button type="button" onClick={() => navigate('UI-35')}><span><ReloadIcon /></span><div><strong>离线与同步</strong><small>{state.pendingSync > 0 ? `${state.pendingSync} 个演示事件待处理` : '演示队列已清空'}</small></div>{state.pendingSync > 0 ? <span className="count-badge" data-testid="sync-count">{state.pendingSync}</span> : <CheckCircledIcon />}</button><button type="button" onClick={() => navigate('UI-36')}><span><DownloadIcon /></span><div><strong>安装到主屏幕</strong><small>iOS 与 Android PWA 说明</small></div><ChevronRightIcon /></button></div><BottomNav active="settings" navigate={navigate} /></section>;
-  if (uiId === 'UI-31') return <section className="standard-screen form-screen">{header}<div className="screen-heading compact"><p className="eyebrow">LEARNING</p><h1>学习设置</h1><p>调整后立即写入本机 DEMO 状态。</p></div><div className="setting-block"><span>每日词量</span><div className="segmented" role="radiogroup" aria-label="学习设置每日词量">{DAILY_GOALS.map((goal) => <button role="radio" aria-checked={state.dailyGoal === goal} className={state.dailyGoal === goal ? 'is-selected' : ''} type="button" key={goal} onClick={() => dispatch({ type: 'SET_DAILY_GOAL', dailyGoal: goal })}>{goal}</button>)}</div></div><div className="setting-row"><div><strong>每页固定 5 词</strong><small>两页组成一个 10 词关卡</small></div><span className="locked-setting"><LockClosedIcon />固定</span></div><div className="setting-row"><div><strong>答案后立即反馈</strong><small>展示 Correct / Partial / Wrong · {feedbackEnabled ? '已开启' : '已关闭'}</small></div><button className={`toggle${feedbackEnabled ? ' is-on' : ''}`} type="button" aria-label="答案后立即反馈" aria-pressed={feedbackEnabled} onClick={() => setFeedbackEnabled(!feedbackEnabled)}><span /></button></div></section>;
-  if (uiId === 'UI-32') return <section className="standard-screen form-screen">{header}<div className="screen-heading compact"><p className="eyebrow">DEVICE</p><h1>语音与设备能力</h1><p>以下结果为本地 Mock，不访问硬件权限。</p></div><div className="device-check-card"><MobileIcon /><div><strong>设备检查完成</strong><small>麦克风：未调用 · 网络：未检测</small></div><CheckCircledIcon /></div><div className="capability-list compact-capabilities" role="radiogroup" aria-label="设备语音模式">{SPEECH_MODES.map((mode) => <button role="radio" aria-checked={state.speechMode === mode} className={state.speechMode === mode ? 'is-selected' : ''} type="button" key={mode} onClick={() => dispatch({ type: 'SET_SPEECH_MODE', speechMode: mode })}><span><strong>{mode === 'hybrid' ? '在线语音 + 文字降级' : mode === 'online' ? '仅在线语音' : '离线文字模式'}</strong><small>{mode === 'hybrid' ? '推荐演示路径' : mode === 'online' ? '仅展示状态机' : '不使用语音入口'}</small></span><CheckCircledIcon /></button>)}</div><button className="outline-button" type="button" onClick={startVoicePreview}><SpeakerLoudIcon />体验语音 Mock</button></section>;
+  if (uiId === 'UI-31') return <section className="standard-screen form-screen">{header}<div className="screen-heading compact"><p className="eyebrow">LEARNING</p><h1>学习设置</h1><p>调整后立即写入本机 DEMO 状态。</p></div><div className="setting-block"><span>每日词量</span><div className="segmented" role="radiogroup" aria-label="学习设置每日词量">{DAILY_GOALS.map((goal) => <button role="radio" aria-checked={state.dailyGoal === goal} tabIndex={state.dailyGoal === goal ? 0 : -1} className={state.dailyGoal === goal ? 'is-selected' : ''} type="button" key={goal} onClick={() => dispatch({ type: 'SET_DAILY_GOAL', dailyGoal: goal })} onKeyDown={(event) => moveRadioSelection(event, DAILY_GOALS, (dailyGoal) => dispatch({ type: 'SET_DAILY_GOAL', dailyGoal }))}>{goal}</button>)}</div></div><div className="setting-row"><div><strong>每页固定 5 词</strong><small>两页组成一个 10 词关卡</small></div><span className="locked-setting"><LockClosedIcon />固定</span></div><div className="setting-row"><div><strong>答案后立即反馈</strong><small>展示 Correct / Partial / Wrong · {feedbackEnabled ? '已开启' : '已关闭'}</small></div><button className={`toggle${feedbackEnabled ? ' is-on' : ''}`} type="button" aria-label="答案后立即反馈" aria-pressed={feedbackEnabled} onClick={() => setFeedbackEnabled(!feedbackEnabled)}><span /></button></div></section>;
+  if (uiId === 'UI-32') return <section className="standard-screen form-screen">{header}<div className="screen-heading compact"><p className="eyebrow">DEVICE</p><h1>语音与设备能力</h1><p>以下结果为本地 Mock，不访问硬件权限。</p></div><div className="device-check-card"><MobileIcon /><div><strong>设备检查完成</strong><small>麦克风：未调用 · 网络：未检测</small></div><CheckCircledIcon /></div><div className="capability-list compact-capabilities" role="radiogroup" aria-label="设备语音模式">{SPEECH_MODES.map((mode) => <button role="radio" aria-checked={state.speechMode === mode} tabIndex={state.speechMode === mode ? 0 : -1} className={state.speechMode === mode ? 'is-selected' : ''} type="button" key={mode} onClick={() => dispatch({ type: 'SET_SPEECH_MODE', speechMode: mode })} onKeyDown={(event) => moveRadioSelection(event, SPEECH_MODES, (speechMode) => dispatch({ type: 'SET_SPEECH_MODE', speechMode }))}><span><strong>{mode === 'hybrid' ? '在线语音 + 文字降级' : mode === 'online' ? '仅在线语音' : '离线文字模式'}</strong><small>{mode === 'hybrid' ? '推荐演示路径' : mode === 'online' ? '仅展示状态机' : '不使用语音入口'}</small></span><CheckCircledIcon /></button>)}</div><button className="outline-button" type="button" onClick={startVoicePreview}><SpeakerLoudIcon />体验语音 Mock</button></section>;
   if (uiId === 'UI-33') return <section className="standard-screen form-screen">{header}<div className="screen-heading compact"><p className="eyebrow">ACCOUNT</p><h1>账号与安全</h1><p>演示账号不连接真实用户系统。</p></div><div className="account-card"><span><IdCardIcon /></span><div><small>当前演示账号</small><strong>138****8000</strong><p>验证码固定为 123456</p></div></div><div className="settings-list"><button type="button"><span><LockClosedIcon /></span><div><strong>登录设备</strong><small>当前浏览器 · 本机会话</small></div><span className="status-safe">正常</span></button><button type="button"><span><ClockIcon /></span><div><strong>最近登录</strong><small>今天 08:50 · Mock 记录</small></div><ChevronRightIcon /></button></div><button className="outline-button" type="button" onClick={() => { dispatch({ type: 'SIGN_OUT' }); navigate('UI-02'); }}>退出演示账号</button></section>;
   return <section className="standard-screen form-screen">{header}<div className="screen-heading compact"><p className="eyebrow">PRIVACY</p><h1>隐私与数据</h1><p>本 DEMO 仅使用浏览器本地状态，不上传个人数据。</p></div><div className="privacy-summary"><LockClosedIcon /><div><strong>本地优先</strong><p>手机号、作答记录和设置均为演示数据。没有真实云同步、AI 或 STT 调用。</p></div></div><div className="settings-list"><button type="button" onClick={openExportSheet}><span><EyeOpenIcon /></span><div><strong>查看 JSON 预览</strong><small>生成可复制的本地演示数据</small></div><ChevronRightIcon /></button><button type="button" onClick={() => navigate('UI-35')}><span><ReloadIcon /></span><div><strong>查看待同步事件</strong><small>确定性 Mock 队列</small></div><ChevronRightIcon /></button></div><button className="danger-button" type="button" onClick={openResetSheet}><ResetIcon />重置 DEMO</button></section>;
 }
@@ -712,7 +760,7 @@ export default function Prototype() {
   let content: ReactNode;
   if (mainGroup === 'auth') content = <AuthScreens uiId={currentUiId} state={state} dispatch={dispatch} navigate={navigate} reviewDirect={reviewDirect} />;
   else if (mainGroup === 'today') content = <TodayScreens uiId={currentUiId} navigate={navigate} />;
-  else if (mainGroup === 'learning') content = <ChallengeScreen key={reviewDirect ? currentUiId : voicePreviewMode ? 'voice-preview' : 'business'} uiId={currentUiId} state={state} dispatch={dispatch} navigate={navigate} reviewDirect={reviewDirect} feedbackEnabled={feedbackEnabled} voicePreviewMode={voicePreviewMode} finishVoicePreview={finishVoicePreview} />;
+  else if (mainGroup === 'learning') content = <ChallengeScreen key={reviewDirect ? currentUiId : voicePreviewMode ? 'voice-preview' : 'business'} uiId={currentUiId} state={state} dispatch={dispatch} navigate={navigate} reviewNavigate={inspect} reviewDirect={reviewDirect} feedbackEnabled={feedbackEnabled} voicePreviewMode={voicePreviewMode} finishVoicePreview={finishVoicePreview} />;
   else if (mainGroup === 'vocabulary') content = <VocabularyScreens uiId={currentUiId} navigate={navigate} customListName={customListName} setCustomListName={setCustomListName} customWords={customWords} setCustomWords={setCustomWords} ruleApproved={ruleApproved} setRuleApproved={setRuleApproved} openRuleSheet={() => setRuleSheetOpen(true)} />;
   else if (mainGroup === 'progress') content = <ProgressScreens uiId={currentUiId} navigate={navigate} />;
   else if (mainGroup === 'settings') content = <SettingsScreens uiId={currentUiId} state={state} dispatch={dispatch} navigate={navigate} openResetSheet={() => setResetSheetOpen(true)} feedbackEnabled={feedbackEnabled} setFeedbackEnabled={setFeedbackEnabled} openExportSheet={() => { setCopyStatus('idle'); setExportSheetOpen(true); }} startVoicePreview={startVoicePreview} />;

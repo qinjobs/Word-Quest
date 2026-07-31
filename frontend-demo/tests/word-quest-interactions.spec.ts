@@ -101,8 +101,11 @@ test('core demo controls expose observable local behavior', async ({ page }) => 
   await page.getByLabel('中文词义').fill('范围');
   await page.getByRole('button', { name: '确认答案' }).click();
   await page.getByRole('button', { name: '继续' }).click();
-  await expect(page.locator('.word-row--active')).toContainText('prejudice');
+  await expect(page.locator('.word-row--active')).toContainText('range');
   await expect(page.getByRole('status')).toHaveText('发音待播放');
+  const reviewState = await page.evaluate(() => JSON.parse(localStorage.getItem('word-quest-demo-state-v1') ?? '{}'));
+  expect(Object.keys(reviewState.results ?? {})).toHaveLength(0);
+  expect(reviewState.activeWordId).toBe('w0001');
 
   await openUi(page, 'UI-31');
   const feedbackToggle = page.getByRole('button', { name: '答案后立即反馈' });
@@ -205,6 +208,25 @@ test('completed level can run an isolated voice preview and return to device set
   await expect(page.getByTestId('current-ui-id')).toHaveText('UI-32');
 });
 
+test('voice preview header back clears preview mode before normal challenge resumes', async ({ page }) => {
+  await page.goto('/');
+  await completeOnboarding(page);
+  await openUi(page, 'UI-32');
+  await page.getByRole('button', { name: '体验语音 Mock' }).click();
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-10');
+  await page.getByRole('button', { name: '返回' }).click();
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-32');
+
+  await openUi(page, 'UI-08');
+  await page.getByRole('button', { name: '进入本关' }).click();
+  await page.getByRole('button', { name: '文字作答' }).click();
+  await page.getByLabel('中文词义').fill('范围');
+  await page.getByRole('button', { name: '确认答案' }).click();
+  await page.getByRole('button', { name: '继续' }).click();
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-09');
+  await expect(page.locator('.word-row--active')).toContainText('prejudice');
+});
+
 test('review feedback fixtures override business feedback without mutating results', async ({ page }) => {
   await page.goto('/');
   await enterChallenge(page);
@@ -217,11 +239,39 @@ test('review feedback fixtures override business feedback without mutating resul
   await openUi(page, 'UI-15');
   await expect(page.getByTestId('answer-feedback')).toContainText('Partial');
   await expect(page.getByTestId('answer-feedback')).not.toContainText('Correct');
+  await expect(page.getByTestId('word-row')).toHaveCount(5);
+  await expect(page.getByTestId('word-row').first()).toContainText('range');
+  await expect(page.getByTestId('answer-feedback')).toContainText('范围；一系列');
+  await expect(page.getByTestId('answer-feedback')).not.toContainText('偏见；成见');
   await openUi(page, 'UI-18');
   await expect(page.getByText(/评审样例/)).toBeVisible();
   await expect(page.getByText('10 / 10')).toBeVisible();
   const persisted = await page.evaluate(() => JSON.parse(localStorage.getItem('word-quest-demo-state-v1') ?? '{}'));
   expect(Object.keys(persisted.results ?? {})).toHaveLength(1);
+  expect(persisted.activeWordId).toBe('word-prejudice');
+});
+
+test('completed business state still renders a read-only page-zero review challenge', async ({ page }) => {
+  await page.goto('/');
+  await enterChallenge(page);
+  await answerWords(page, CORRECT_ANSWERS.slice(0, 5));
+  await page.getByRole('button', { name: '下一页' }).click();
+  await answerWords(page, CORRECT_ANSWERS.slice(5));
+  await expect(page.getByRole('heading', { name: '本关完成' })).toBeVisible();
+
+  await openUi(page, 'UI-09');
+  await expect(page.getByTestId('word-row')).toHaveCount(5);
+  await expect(page.getByTestId('word-row').first()).toContainText('range');
+  await expect(page.locator('.word-row--active')).toContainText('range');
+  await expect(page.getByRole('button', { name: '文字作答' })).toBeVisible();
+  await page.getByRole('button', { name: '文字作答' }).click();
+  await page.getByLabel('中文词义').fill('范围');
+  await page.getByRole('button', { name: '确认答案' }).click();
+
+  const persisted = await page.evaluate(() => JSON.parse(localStorage.getItem('word-quest-demo-state-v1') ?? '{}'));
+  expect(Object.keys(persisted.results ?? {})).toHaveLength(10);
+  expect(persisted.activeWordId).toBeNull();
+  expect(persisted.levelComplete).toBe(true);
 });
 
 test('selection controls expose radio semantics, navigation focus, and page help', async ({ page }) => {
@@ -230,11 +280,24 @@ test('selection controls expose radio semantics, navigation focus, and page help
   await expect(page.getByRole('radiogroup', { name: '选择学段' })).toBeVisible();
   await page.getByRole('radio', { name: /初中/ }).click();
   await expect(page.getByRole('radio', { name: /初中/ })).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByRole('radio', { name: /小学/ })).toHaveAttribute('tabindex', '-1');
+  await expect(page.getByRole('radio', { name: /初中/ })).toHaveAttribute('tabindex', '0');
+  await expect(page.getByRole('radio', { name: /高中/ })).toHaveAttribute('tabindex', '-1');
+  await page.getByRole('radio', { name: /初中/ }).press('ArrowRight');
+  await expect(page.getByRole('radio', { name: /高中/ })).toBeFocused();
+  await expect(page.getByRole('radio', { name: /高中/ })).toHaveAttribute('aria-checked', 'true');
+  await page.getByRole('radio', { name: /高中/ }).press('Home');
+  await expect(page.getByRole('radio', { name: /小学/ })).toBeFocused();
+  await expect(page.getByRole('radio', { name: /小学/ })).toHaveAttribute('aria-checked', 'true');
+  await page.getByRole('radio', { name: /小学/ }).press('End');
+  await expect(page.getByRole('radio', { name: /高中/ })).toBeFocused();
 
   await openUi(page, 'UI-05');
   await expect(page.getByRole('radiogroup', { name: '选择每日词量' })).toBeVisible();
+  await expect(page.getByRole('radiogroup', { name: '选择每日词量' }).locator('[role="radio"][tabindex="0"]')).toHaveCount(1);
   await openUi(page, 'UI-06');
   await expect(page.getByRole('radiogroup', { name: '选择语音模式' })).toBeVisible();
+  await expect(page.getByRole('radiogroup', { name: '选择语音模式' }).locator('[role="radio"][tabindex="0"]')).toHaveCount(1);
 
   await openUi(page, 'UI-07');
   await expect(page.getByTestId('screen-focus')).toBeFocused();
