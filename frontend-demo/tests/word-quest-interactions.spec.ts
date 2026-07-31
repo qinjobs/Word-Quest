@@ -95,6 +95,12 @@ test('core demo controls expose observable local behavior', async ({ page }) => 
   await page.getByRole('button', { name: '播放发音' }).click();
   await expect(page.getByRole('status')).toContainText('正在播放');
   await expect(page.getByRole('status')).toContainText('播放完成', { timeout: 1_000 });
+  await page.getByRole('button', { name: '文字作答' }).click();
+  await page.getByLabel('中文词义').fill('范围');
+  await page.getByRole('button', { name: '确认答案' }).click();
+  await page.getByRole('button', { name: '继续' }).click();
+  await expect(page.locator('.word-row--active')).toContainText('prejudice');
+  await expect(page.getByRole('status')).toHaveText('发音待播放');
 
   await openUi(page, 'UI-31');
   const feedbackToggle = page.getByRole('button', { name: '答案后立即反馈' });
@@ -117,4 +123,16 @@ test('core demo controls expose observable local behavior', async ({ page }) => 
   await expect(page.getByRole('status')).toContainText('恢复完成', { timeout: 1_000 });
   await page.getByRole('button', { name: '返回今日' }).click();
   await expect(page.getByTestId('current-ui-id')).toHaveText('UI-07');
+});
+
+test('sign out persists across reload while retaining local learning state', async ({ page }) => {
+  await page.goto('/');
+  await completeOnboarding(page);
+  await openUi(page, 'UI-33');
+  await page.getByRole('button', { name: '退出演示账号' }).click();
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-02');
+
+  await page.reload();
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-01');
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-02', { timeout: 1_000 });
 });

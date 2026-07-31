@@ -198,6 +198,22 @@ describe('five-word challenge state machine', () => {
     expect(demoReducer(state, { type: 'RESET' })).toEqual(createInitialState());
   });
 
+  it('signs out without discarding local learning preferences or progress', () => {
+    let state = demoReducer(createInitialState(), { type: 'AUTHENTICATE' });
+    state = demoReducer(state, { type: 'SET_GRADE_BAND', gradeBand: '初中' });
+    state = demoReducer(state, { type: 'SET_DAILY_GOAL', dailyGoal: 20 });
+    state = demoReducer(state, { type: 'COMPLETE_ONBOARDING' });
+    state = answerActiveWord(state);
+
+    const signedOut = demoReducer(state, { type: 'SIGN_OUT' } as DemoAction);
+
+    expect(signedOut).toEqual({ ...state, authenticated: false });
+    expect(signedOut.onboardingComplete).toBe(true);
+    expect(signedOut.gradeBand).toBe('初中');
+    expect(signedOut.dailyGoal).toBe(20);
+    expect(signedOut.results).toEqual(state.results);
+  });
+
   it.each([
     { type: 'SET_GRADE_BAND', gradeBand: '大学' },
     { type: 'SET_DAILY_GOAL', dailyGoal: 25 },

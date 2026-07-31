@@ -30,6 +30,7 @@ export interface DemoState {
 
 export type DemoAction =
   | { type: 'AUTHENTICATE' }
+  | { type: 'SIGN_OUT' }
   | { type: 'COMPLETE_ONBOARDING' }
   | { type: 'SET_GRADE_BAND'; gradeBand: GradeBand }
   | { type: 'SET_DAILY_GOAL'; dailyGoal: DailyGoal }
@@ -112,6 +113,8 @@ export function demoReducer(state: DemoState, action: DemoAction): DemoState {
   switch (action.type) {
     case 'AUTHENTICATE':
       return state.authenticated ? state : { ...state, authenticated: true };
+    case 'SIGN_OUT':
+      return state.authenticated ? { ...state, authenticated: false } : state;
     case 'COMPLETE_ONBOARDING':
       return state.onboardingComplete ? state : { ...state, onboardingComplete: true };
     case 'SET_GRADE_BAND':
