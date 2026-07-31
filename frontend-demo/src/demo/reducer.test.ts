@@ -4,6 +4,7 @@ import {
   createInitialState,
   demoReducer,
   selectVisibleWords,
+  type DemoAction,
   type DemoState,
 } from './reducer';
 
@@ -195,5 +196,15 @@ describe('five-word challenge state machine', () => {
     state = demoReducer(state, { type: 'RETRY_SYNC' });
     expect(state.pendingSync).toBe(0);
     expect(demoReducer(state, { type: 'RESET' })).toEqual(createInitialState());
+  });
+
+  it.each([
+    { type: 'SET_GRADE_BAND', gradeBand: '大学' },
+    { type: 'SET_DAILY_GOAL', dailyGoal: 25 },
+    { type: 'SET_SPEECH_MODE', speechMode: 'unknown' },
+  ])('ignores unsupported preference action $type', (action) => {
+    const initial = createInitialState();
+
+    expect(demoReducer(initial, action as DemoAction)).toBe(initial);
   });
 });

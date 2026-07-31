@@ -6,13 +6,19 @@ const PAGE_SIZE = 5;
 const LEVEL_SIZE = 10;
 const LEVEL_WORDS = CHALLENGE_WORDS.slice(0, LEVEL_SIZE);
 
-export type SpeechMode = 'hybrid' | 'online' | 'offline';
+export const GRADE_BANDS = ['小学', '初中', '高中'] as const;
+export const DAILY_GOALS = [10, 15, 20, 30] as const;
+export const SPEECH_MODES = ['hybrid', 'online', 'offline'] as const;
+
+export type GradeBand = (typeof GRADE_BANDS)[number];
+export type DailyGoal = (typeof DAILY_GOALS)[number];
+export type SpeechMode = (typeof SPEECH_MODES)[number];
 
 export interface DemoState {
   authenticated: boolean;
   onboardingComplete: boolean;
-  gradeBand: string | null;
-  dailyGoal: number;
+  gradeBand: GradeBand | null;
+  dailyGoal: DailyGoal;
   speechMode: SpeechMode;
   wordPage: 0 | 1;
   activeWordId: string | null;
@@ -25,8 +31,8 @@ export interface DemoState {
 export type DemoAction =
   | { type: 'AUTHENTICATE' }
   | { type: 'COMPLETE_ONBOARDING' }
-  | { type: 'SET_GRADE_BAND'; gradeBand: string }
-  | { type: 'SET_DAILY_GOAL'; dailyGoal: number }
+  | { type: 'SET_GRADE_BAND'; gradeBand: GradeBand }
+  | { type: 'SET_DAILY_GOAL'; dailyGoal: DailyGoal }
   | { type: 'SET_SPEECH_MODE'; speechMode: SpeechMode }
   | { type: 'GO_TO_WORD_PAGE'; page: 0 | 1 }
   | { type: 'ANSWER_WORD'; wordId: string; answer: string }
@@ -108,16 +114,21 @@ export function demoReducer(state: DemoState, action: DemoAction): DemoState {
       return state.authenticated ? state : { ...state, authenticated: true };
     case 'COMPLETE_ONBOARDING':
       return state.onboardingComplete ? state : { ...state, onboardingComplete: true };
-    case 'SET_GRADE_BAND': {
-      const gradeBand = action.gradeBand.trim();
-      return !gradeBand || gradeBand === state.gradeBand ? state : { ...state, gradeBand };
-    }
+    case 'SET_GRADE_BAND':
+      return !GRADE_BANDS.some((gradeBand) => gradeBand === action.gradeBand)
+        || action.gradeBand === state.gradeBand
+        ? state
+        : { ...state, gradeBand: action.gradeBand };
     case 'SET_DAILY_GOAL':
-      return !Number.isInteger(action.dailyGoal) || action.dailyGoal <= 0 || action.dailyGoal === state.dailyGoal
+      return !DAILY_GOALS.some((dailyGoal) => dailyGoal === action.dailyGoal)
+        || action.dailyGoal === state.dailyGoal
         ? state
         : { ...state, dailyGoal: action.dailyGoal };
     case 'SET_SPEECH_MODE':
-      return action.speechMode === state.speechMode ? state : { ...state, speechMode: action.speechMode };
+      return !SPEECH_MODES.some((speechMode) => speechMode === action.speechMode)
+        || action.speechMode === state.speechMode
+        ? state
+        : { ...state, speechMode: action.speechMode };
     case 'GO_TO_WORD_PAGE':
       if (action.page === state.wordPage || (action.page === 1 && !firstPageComplete(state))) {
         return state;
