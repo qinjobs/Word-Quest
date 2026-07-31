@@ -44,6 +44,14 @@ const answerWords = (count: number): DemoState => {
 };
 
 describe('five-word challenge state machine', () => {
+  it('starts with exactly three deterministic pending sync events', () => {
+    const state = createInitialState();
+
+    expect(state.pendingSync).toBe(3);
+    expect(demoReducer(state, { type: 'RETRY_SYNC' }).pendingSync).toBe(0);
+    expect(demoReducer(demoReducer(state, { type: 'RETRY_SYNC' }), { type: 'RETRY_SYNC' }).pendingSync).toBe(0);
+  });
+
   it('starts with the first challenge word active and the remaining nine unseen', () => {
     const state = createInitialState();
     const challenge = CHALLENGE_WORDS.slice(0, CHALLENGE_SIZE);
@@ -181,6 +189,7 @@ describe('five-word challenge state machine', () => {
     state = demoReducer(state, { type: 'SET_DAILY_GOAL', dailyGoal: 20 });
     state = demoReducer(state, { type: 'SET_SPEECH_MODE', speechMode: 'offline' });
     state = demoReducer(state, { type: 'COMPLETE_ONBOARDING' });
+    state = demoReducer(state, { type: 'RETRY_SYNC' });
     state = demoReducer(state, { type: 'QUEUE_SYNC_EVENT' });
     state = demoReducer(state, { type: 'QUEUE_SYNC_EVENT' });
 

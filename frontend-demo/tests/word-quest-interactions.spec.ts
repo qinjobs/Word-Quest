@@ -15,11 +15,11 @@ async function completeOnboarding(page: Page) {
   await page.getByRole('button', { name: '获取验证码' }).click();
   await page.getByLabel('验证码').fill('123456');
   await page.getByRole('button', { name: '验证并继续' }).click();
-  await page.getByRole('button', { name: '初中' }).click();
+  await page.getByRole('radio', { name: '初中' }).click();
   await page.getByRole('button', { name: '下一步' }).click();
-  await page.getByRole('button', { name: '每天 10 词' }).click();
+  await page.getByRole('radio', { name: '每天 10 词' }).click();
   await page.getByRole('button', { name: '下一步' }).click();
-  await page.getByRole('button', { name: '在线语音 + 文字降级' }).click();
+  await page.getByRole('radio', { name: '在线语音 + 文字降级' }).click();
   await page.getByRole('button', { name: '完成设置' }).click();
   await expect(page.getByTestId('current-ui-id')).toHaveText('UI-07');
 }
@@ -38,6 +38,8 @@ async function answerWords(page: Page, answers: string[]) {
     await page.getByRole('button', { name: '继续' }).click();
   }
 }
+
+const CORRECT_ANSWERS = ['范围', '偏见', '预测', '福利', '大蒜', '好奇的', '旅程', '保护', '古代的', '改善'];
 
 test('startup shows session restoration before routing within one second', async ({ page }) => {
   await page.goto('/');
@@ -135,4 +137,110 @@ test('sign out persists across reload while retaining local learning state', asy
   await page.reload();
   await expect(page.getByTestId('current-ui-id')).toHaveText('UI-01');
   await expect(page.getByTestId('current-ui-id')).toHaveText('UI-02', { timeout: 1_000 });
+});
+
+test('sync queue stays idempotent, persists retry, and isolates review fixtures', async ({ page }) => {
+  await page.goto('/?review=1');
+  await openUi(page, 'UI-30');
+  await page.getByRole('button', { name: /离线与同步/ }).click();
+  await expect(page.getByText('3 个待同步')).toBeVisible();
+  await page.getByRole('button', { name: '重试全部同步' }).click();
+  await expect(page.getByText('没有待处理事件')).toBeVisible();
+
+  await page.getByRole('button', { name: '返回' }).click();
+  await page.getByRole('button', { name: /离线与同步/ }).click();
+  await expect(page.getByText('没有待处理事件')).toBeVisible();
+
+  await page.getByRole('button', { name: '返回' }).click();
+  await openUi(page, 'UI-35');
+  await expect(page.getByText('评审样例 · 3 个待同步')).toBeVisible();
+  await page.getByRole('button', { name: '返回' }).click();
+  await page.getByRole('button', { name: /离线与同步/ }).click();
+  await expect(page.getByText('没有待处理事件')).toBeVisible();
+});
+
+test('custom vocabulary fields enforce readable bounds and the 500-word ceiling', async ({ page }) => {
+  await page.goto('/?review=1');
+  await openUi(page, 'UI-23');
+  await page.getByLabel('词单名称').fill('A'.repeat(61));
+  await expect(page.getByLabel('词单名称')).toHaveValue('A'.repeat(60));
+
+  await openUi(page, 'UI-24');
+  await page.getByLabel('英文单词').fill('o'.repeat(81));
+  await page.getByLabel('中文标准义').fill('海'.repeat(161));
+  await expect(page.getByLabel('英文单词')).toHaveValue('o'.repeat(80));
+  await expect(page.getByLabel('中文标准义')).toHaveValue('海'.repeat(160));
+
+  await page.evaluate(() => {
+    localStorage.setItem('word-quest-demo-custom-v1', JSON.stringify({
+      version: 1,
+      customListName: '满额词单',
+      customWords: Array.from({ length: 500 }, (_, index) => ({ id: `custom-${index}`, lemma: `word${index}`, definition: '释义' })),
+      ruleApproved: false,
+      answerFeedbackEnabled: true,
+    }));
+  });
+  await page.reload();
+  await openUi(page, 'UI-24');
+  await expect(page.getByText('已达 500 词上限')).toBeVisible();
+  await expect(page.getByRole('button', { name: '保存单词' })).toBeDisabled();
+});
+
+test('completed level can run an isolated voice preview and return to device settings', async ({ page }) => {
+  await page.goto('/');
+  await enterChallenge(page);
+  await answerWords(page, CORRECT_ANSWERS.slice(0, 5));
+  await page.getByRole('button', { name: '下一页' }).click();
+  await answerWords(page, CORRECT_ANSWERS.slice(5));
+  await expect(page.getByRole('heading', { name: '本关完成' })).toBeVisible();
+
+  await openUi(page, 'UI-32');
+  await page.getByRole('button', { name: '体验语音 Mock' }).click();
+  await page.getByRole('button', { name: '停止录音' }).click();
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-12', { timeout: 1_500 });
+  await page.getByRole('button', { name: '确认并评分' }).click();
+  await expect(page.getByRole('button', { name: '取消并返回设备设置' })).toBeVisible();
+  await expect(page.getByTestId('answer-feedback')).toBeVisible({ timeout: 1_500 });
+  await page.getByRole('button', { name: '继续' }).click();
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-32');
+});
+
+test('review feedback fixtures override business feedback without mutating results', async ({ page }) => {
+  await page.goto('/');
+  await enterChallenge(page);
+  await page.getByRole('button', { name: '文字作答' }).click();
+  await page.getByLabel('中文词义').fill('范围');
+  await page.getByRole('button', { name: '确认答案' }).click();
+  await expect(page.getByTestId('answer-feedback')).toContainText('Correct');
+  await expect(page.getByTestId('answer-feedback')).toHaveAttribute('role', 'status');
+
+  await openUi(page, 'UI-15');
+  await expect(page.getByTestId('answer-feedback')).toContainText('Partial');
+  await expect(page.getByTestId('answer-feedback')).not.toContainText('Correct');
+  await openUi(page, 'UI-18');
+  await expect(page.getByText(/评审样例/)).toBeVisible();
+  await expect(page.getByText('10 / 10')).toBeVisible();
+  const persisted = await page.evaluate(() => JSON.parse(localStorage.getItem('word-quest-demo-state-v1') ?? '{}'));
+  expect(Object.keys(persisted.results ?? {})).toHaveLength(1);
+});
+
+test('selection controls expose radio semantics, navigation focus, and page help', async ({ page }) => {
+  await page.goto('/?review=1');
+  await openUi(page, 'UI-04');
+  await expect(page.getByRole('radiogroup', { name: '选择学段' })).toBeVisible();
+  await page.getByRole('radio', { name: /初中/ }).click();
+  await expect(page.getByRole('radio', { name: /初中/ })).toHaveAttribute('aria-checked', 'true');
+
+  await openUi(page, 'UI-05');
+  await expect(page.getByRole('radiogroup', { name: '选择每日词量' })).toBeVisible();
+  await openUi(page, 'UI-06');
+  await expect(page.getByRole('radiogroup', { name: '选择语音模式' })).toBeVisible();
+
+  await openUi(page, 'UI-07');
+  await expect(page.getByTestId('screen-focus')).toBeFocused();
+  await page.getByRole('button', { name: '学习说明' }).click();
+  await expect(page.getByRole('dialog')).toContainText('每页固定 5 词');
+  await expect(page.getByRole('dialog')).toContainText('不连接真实短信、语音、AI 或云同步');
+  await page.getByRole('button', { name: '关闭学习说明' }).click();
+  await expect(page.getByRole('dialog')).not.toBeVisible();
 });

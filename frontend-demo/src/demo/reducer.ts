@@ -100,7 +100,7 @@ export function createInitialState(): DemoState {
     wordStates,
     results: {},
     levelComplete: false,
-    pendingSync: 0,
+    pendingSync: 3,
   };
 }
 

@@ -40,6 +40,17 @@ const isCustomWord = (value: unknown): value is CustomWord => {
     && isBoundedText(value.definition, 160);
 };
 
+export const isValidCustomUiState = (value: unknown): value is CustomUiState => {
+  if (!isRecord(value)) return false;
+  return isBoundedText(value.customListName, 60)
+    && Array.isArray(value.customWords)
+    && value.customWords.length <= 500
+    && value.customWords.every(isCustomWord)
+    && new Set(value.customWords.map((word) => word.id)).size === value.customWords.length
+    && typeof value.ruleApproved === 'boolean'
+    && typeof value.answerFeedbackEnabled === 'boolean';
+};
+
 const cloneState = (state: CustomUiState): CustomUiState => ({
   ...state,
   customWords: state.customWords.map((word) => ({ ...word })),
@@ -53,15 +64,7 @@ export function loadCustomUiState(fallback = DEFAULT_CUSTOM_UI_STATE): {
     const raw = localStorage.getItem(CUSTOM_STORAGE_KEY);
     if (!raw) return { state: cloneState(fallback), available: true };
     const parsed: unknown = JSON.parse(raw);
-    if (!isRecord(parsed)
-      || parsed.version !== 1
-      || !isBoundedText(parsed.customListName, 60)
-      || !Array.isArray(parsed.customWords)
-      || parsed.customWords.length > 500
-      || !parsed.customWords.every(isCustomWord)
-      || new Set(parsed.customWords.map((word) => word.id)).size !== parsed.customWords.length
-      || typeof parsed.ruleApproved !== 'boolean'
-      || typeof parsed.answerFeedbackEnabled !== 'boolean') {
+    if (!isRecord(parsed) || parsed.version !== 1 || !isValidCustomUiState(parsed)) {
       return { state: cloneState(fallback), available: false };
     }
     return {
@@ -83,6 +86,7 @@ export function loadCustomUiState(fallback = DEFAULT_CUSTOM_UI_STATE): {
 }
 
 export function saveCustomUiState(state: CustomUiState): boolean {
+  if (!isValidCustomUiState(state)) return false;
   const value: StoredCustomUiState = { version: 1, ...cloneState(state) };
   try {
     localStorage.setItem(CUSTOM_STORAGE_KEY, JSON.stringify(value));
