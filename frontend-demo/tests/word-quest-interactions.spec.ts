@@ -1,5 +1,27 @@
 import { expect, test, type Page } from '@playwright/test';
 
+function parseRgb(color: string): [number, number, number] {
+  const channels = color.match(/[\d.]+/g)?.slice(0, 3).map(Number);
+  if (!channels || channels.length !== 3 || channels.some((channel) => !Number.isFinite(channel))) {
+    throw new Error(`Unsupported computed color: ${color}`);
+  }
+  return channels as [number, number, number];
+}
+
+function relativeLuminance(color: string): number {
+  const [red, green, blue] = parseRgb(color).map((channel) => {
+    const normalized = channel / 255;
+    return normalized <= 0.04045 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+}
+
+function contrastRatio(foreground: string, background: string): number {
+  const light = Math.max(relativeLuminance(foreground), relativeLuminance(background));
+  const dark = Math.min(relativeLuminance(foreground), relativeLuminance(background));
+  return (light + 0.05) / (dark + 0.05);
+}
+
 async function openUi(page: Page, uiId: string) {
   const choice = page.getByRole('button', { name: new RegExp(`^${uiId}`) });
   if (!(await choice.isVisible())) {
@@ -313,6 +335,61 @@ test('progress overview labels cumulative feedback as local mock data', async ({
   await expect(page.getByTestId('cumulative-feedback-note')).toContainText('本地 Mock 累计示例');
   await expect(page.getByTestId('cumulative-review-learned-label')).toHaveText('复习词汇');
   await expect(page.getByTestId('cumulative-new-learned-label')).toHaveText('新学词汇');
+});
+
+test('learning feedback text meets the mobile readability gate', async ({ page }) => {
+  await page.goto('/?review=1');
+  await openUi(page, 'UI-18');
+
+  const textStyles = await page.locator(
+    '.learning-feedback-panel .learning-feedback-heading p, .learning-feedback-panel .feedback-cohort-metrics small',
+  ).evaluateAll((elements) => elements.map((element) => {
+    const foreground = getComputedStyle(element);
+    const backgroundElement = element.matches('small')
+      ? element.parentElement
+      : element.closest('.learning-feedback-panel');
+    if (!backgroundElement) throw new Error('Missing feedback text background');
+    return {
+      text: element.textContent?.trim() ?? '',
+      fontSize: Number.parseFloat(foreground.fontSize),
+      color: foreground.color,
+      backgroundColor: getComputedStyle(backgroundElement).backgroundColor,
+    };
+  }));
+
+  expect(textStyles).toHaveLength(7);
+  for (const style of textStyles) {
+    expect(style.fontSize, `${style.text} font size`).toBeGreaterThanOrEqual(11);
+    expect(
+      contrastRatio(style.color, style.backgroundColor),
+      `${style.text} contrast`,
+    ).toBeGreaterThanOrEqual(4.5);
+  }
+
+  const readFeedbackLayout = () => page.evaluate(() => {
+    const scroll = document.querySelector<HTMLElement>('[data-testid="mobile-scroll"]');
+    const grid = document.querySelector<HTMLElement>('.learning-feedback-panel .feedback-cohort-grid');
+    if (!scroll || !grid) throw new Error('Missing feedback layout');
+    return {
+      clientWidth: scroll.clientWidth,
+      scrollWidth: scroll.scrollWidth,
+      columnCount: getComputedStyle(grid).gridTemplateColumns.split(' ').filter(Boolean).length,
+    };
+  });
+
+  expect(await readFeedbackLayout()).toEqual({ clientWidth: 393, scrollWidth: 393, columnCount: 2 });
+  await page.getByTestId('device-picker').click();
+  await page.getByTestId('device-option-pixel-10').click();
+  await expect(page.getByTestId('device-screen')).toHaveAttribute('data-device', 'pixel-10');
+  expect(await readFeedbackLayout()).toEqual({ clientWidth: 427, scrollWidth: 427, columnCount: 2 });
+});
+
+test('learning feedback cohorts expose programmatic names', async ({ page }) => {
+  await page.goto('/?review=1');
+  await openUi(page, 'UI-18');
+
+  await expect(page.getByRole('article', { name: '新学词汇反馈' })).toBeVisible();
+  await expect(page.getByRole('article', { name: '复习词汇反馈' })).toBeVisible();
 });
 
 test('completed business state still renders a read-only page-zero review challenge', async ({ page }) => {

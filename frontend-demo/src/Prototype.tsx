@@ -452,9 +452,10 @@ function FeedbackCohortCard({
   icon: ReactNode;
   learnedLabel?: string;
 }) {
+  const titleId = `${testIdPrefix}-title`;
   return (
-    <article className="feedback-cohort-card">
-      <header><span>{icon}</span><strong>{kind}词汇</strong></header>
+    <article className="feedback-cohort-card" aria-labelledby={titleId}>
+      <header><span>{icon}</span><h3 id={titleId}>{kind}词汇反馈</h3></header>
       <div className="feedback-cohort-metrics">
         <div className="is-volume"><small data-testid={`${testIdPrefix}-learned-label`}>{learnedLabel}</small><strong data-testid={`${testIdPrefix}-learned`}>{metrics.learned}</strong></div>
         <div className="is-forgotten"><small>{kind}遗忘词汇</small><strong data-testid={`${testIdPrefix}-forgotten`}>{metrics.forgotten}</strong></div>
