@@ -680,33 +680,79 @@ async function renderPreviews(workbook, previewDir) {
   }
 }
 
-async function publishStagingDirectory(stagingDir, backupDir) {
-  let oldOutputMoved = false;
+async function publishManagedTargets({
+  stagingOutputPath,
+  stagingPreviewDir,
+  workbookBackupPath,
+  previewBackupDir,
+}) {
+  const finalPreviewDir = path.join(FINAL_OUTPUT_DIR, "workbook-preview");
+  let workbookBackedUp = false;
+  let workbookPublished = false;
+  let previewBackedUp = false;
+  let previewPublished = false;
 
   try {
-    if (await pathExists(FINAL_OUTPUT_DIR)) {
-      await fs.rename(FINAL_OUTPUT_DIR, backupDir);
-      oldOutputMoved = true;
+    if (await pathExists(FINAL_OUTPUT_PATH)) {
+      await fs.rename(FINAL_OUTPUT_PATH, workbookBackupPath);
+      workbookBackedUp = true;
     }
-    await fs.rename(stagingDir, FINAL_OUTPUT_DIR);
+    await fs.rename(stagingOutputPath, FINAL_OUTPUT_PATH);
+    workbookPublished = true;
+
+    if (await pathExists(finalPreviewDir)) {
+      await fs.rename(finalPreviewDir, previewBackupDir);
+      previewBackedUp = true;
+    }
+    await fs.rename(stagingPreviewDir, finalPreviewDir);
+    previewPublished = true;
   } catch (publishError) {
-    try {
-      if (oldOutputMoved && await pathExists(backupDir)) {
-        await fs.rename(backupDir, FINAL_OUTPUT_DIR);
+    const rollbackErrors = [];
+    const rollbackStep = async (label, operation) => {
+      try {
+        await operation();
+      } catch (error) {
+        rollbackErrors.push(`${label}: ${error.message}`);
       }
-    } catch (rollbackError) {
+    };
+
+    if (previewPublished && await pathExists(finalPreviewDir)) {
+      await rollbackStep("remove newly published preview", () =>
+        fs.rm(finalPreviewDir, { recursive: true, force: false }),
+      );
+    }
+    if (previewBackedUp && await pathExists(previewBackupDir)) {
+      await rollbackStep("restore previous preview", () =>
+        fs.rename(previewBackupDir, finalPreviewDir),
+      );
+    }
+    if (workbookPublished && await pathExists(FINAL_OUTPUT_PATH)) {
+      await rollbackStep("remove newly published workbook", () =>
+        fs.rm(FINAL_OUTPUT_PATH, { force: false }),
+      );
+    }
+    if (workbookBackedUp && await pathExists(workbookBackupPath)) {
+      await rollbackStep("restore previous workbook", () =>
+        fs.rename(workbookBackupPath, FINAL_OUTPUT_PATH),
+      );
+    }
+
+    if (rollbackErrors.length > 0) {
       throw new Error(
-        `Output publish failed and rollback failed: publish=${publishError.message}; rollback=${rollbackError.message}`,
+        `Managed-target publish failed and rollback was incomplete: publish=${publishError.message}; rollback=${rollbackErrors.join(" | ")}`,
         { cause: publishError },
       );
     }
-    throw new Error(`Output publish failed; previous output was restored: ${publishError.message}`, {
+    throw new Error(`Managed-target publish failed; previous targets were restored: ${publishError.message}`, {
       cause: publishError,
     });
   }
 
-  if (oldOutputMoved) {
-    await fs.rm(backupDir, { recursive: true, force: false });
+  if (workbookBackedUp) {
+    await fs.rm(workbookBackupPath, { force: false });
+  }
+  if (previewBackedUp) {
+    await fs.rm(previewBackupDir, { recursive: true, force: false });
   }
 }
 
@@ -715,12 +761,14 @@ async function buildWorkbook() {
   verifyGroupedSortOrderFormula();
 
   await fs.mkdir(OUTPUT_PARENT_DIR, { recursive: true });
+  await fs.mkdir(FINAL_OUTPUT_DIR, { recursive: true });
   const runId = `${process.pid}-${Date.now()}`;
   const stagingDir = path.join(OUTPUT_PARENT_DIR, `.${OUTPUT_DIR_NAME}.staging-${runId}`);
-  const backupDir = path.join(OUTPUT_PARENT_DIR, `.${OUTPUT_DIR_NAME}.backup-${runId}`);
   const stagingPreviewDir = path.join(stagingDir, "workbook-preview");
   const stagingOutputPath = path.join(stagingDir, WORKBOOK_FILE_NAME);
   const stagingInspectSpillPath = `${stagingOutputPath}.inspect.ndjson`;
+  const workbookBackupPath = path.join(FINAL_OUTPUT_DIR, `.${WORKBOOK_FILE_NAME}.backup-${runId}`);
+  const previewBackupDir = path.join(FINAL_OUTPUT_DIR, `.workbook-preview.backup-${runId}`);
 
   await fs.mkdir(stagingDir, { recursive: false });
   await fs.mkdir(stagingPreviewDir, { recursive: false });
@@ -751,7 +799,13 @@ async function buildWorkbook() {
     await renderPreviews(exportedWorkbook, stagingPreviewDir);
     await fs.rm(stagingInspectSpillPath, { force: true });
 
-    await publishStagingDirectory(stagingDir, backupDir);
+    await publishManagedTargets({
+      stagingOutputPath,
+      stagingPreviewDir,
+      workbookBackupPath,
+      previewBackupDir,
+    });
+    await fs.rmdir(stagingDir);
     assert(await pathExists(FINAL_OUTPUT_PATH), "published workbook must exist");
     for (const previewName of ["填写说明.png", "words.png", "meanings.png", "list_items.png"]) {
       assert(
@@ -772,6 +826,7 @@ async function buildWorkbook() {
         groupedSortOrderDuplicates: [true, true, false],
       },
       formulaErrors: 0,
+      managedTargets: [WORKBOOK_FILE_NAME, "workbook-preview/"],
       previews: ["填写说明.png", "words.png", "meanings.png", "list_items.png"],
     }, null, 2));
   } catch (error) {
