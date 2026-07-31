@@ -79,6 +79,41 @@ async function expectTouchTarget(locator: Locator) {
   expect(box!.height).toBeGreaterThanOrEqual(44);
 }
 
+async function expectUnobstructed(locator: Locator) {
+  await expect(locator).toBeInViewport();
+  const isTopmost = await locator.evaluate((element) => {
+    const bounds = element.getBoundingClientRect();
+    const hit = document.elementFromPoint(
+      bounds.left + bounds.width / 2,
+      bounds.top + bounds.height / 2,
+    );
+    return hit === element || (hit !== null && element.contains(hit));
+  });
+  expect(isTopmost, 'control center must be reachable by pointer').toBe(true);
+}
+
+async function tabTo(page: Page, locator: Locator) {
+  for (let index = 0; index < 12; index += 1) {
+    await page.keyboard.press('Tab');
+    if (await locator.evaluate((element) => element === document.activeElement)) return;
+  }
+  throw new Error('Control was not reachable through dialog keyboard focus order');
+}
+
+async function expectHighContrastFocus(locator: Locator) {
+  const focus = await locator.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return {
+      outlineWidth: parseFloat(style.outlineWidth),
+      outlineStyle: style.outlineStyle,
+      boxShadow: style.boxShadow,
+    };
+  });
+  const hasOutline = focus.outlineWidth >= 2 && focus.outlineStyle !== 'none';
+  const hasShadow = focus.boxShadow !== 'none';
+  expect(hasOutline || hasShadow, 'focused control needs a visible high-contrast indicator').toBe(true);
+}
+
 async function focusWithKeyboard(page: Page, locator: Locator) {
   await page.getByTestId('screen-focus').focus();
   for (let index = 0; index < 12; index += 1) {
@@ -127,8 +162,9 @@ for (const device of DEVICES) {
     expect(feedbackColumns).toHaveLength(2);
     expect(feedbackColumns[0]).toBe(feedbackColumns[1]);
     await scrollToEnd(page);
-    await expect(page.getByRole('button', { name: '完成并返回今日' })).toBeInViewport();
-    await expectTouchTarget(page.getByRole('button', { name: '完成并返回今日' }));
+    const completionButton = page.getByRole('button', { name: '完成并返回今日' });
+    await expectUnobstructed(completionButton);
+    await expectTouchTarget(completionButton);
 
     await openUi(page, 'UI-27');
     await expectNoHorizontalOverflow(page);
@@ -137,7 +173,43 @@ for (const device of DEVICES) {
     await expect(nav).toBeInViewport();
     for (const name of ['今日', '词库', '进度', '我的']) {
       await expectTouchTarget(nav.getByRole('button', { name }));
+      await expectUnobstructed(nav.getByRole('button', { name }));
     }
+  });
+
+  test(`${device.label} removes root navigation while the form keyboard is open and closes it before routing`, async ({ page }) => {
+    await page.goto('/?review=1');
+    await selectDevice(page, device);
+
+    await openUi(page, 'UI-23');
+    const listName = page.getByLabel('词单名称');
+    await listName.focus();
+    await expect(page.getByTestId('keyboard-dock')).toHaveAttribute('data-visible', 'true');
+    await expect(page.getByRole('navigation', { name: '主导航' })).toHaveCount(0);
+    await expectUnobstructed(listName);
+
+    await page.getByRole('button', { name: '返回' }).click();
+    await expect(page.getByTestId('current-ui-id')).toHaveText('UI-20');
+    await expect(page.getByTestId('keyboard-dock')).toHaveAttribute('data-visible', 'false');
+
+    await openUi(page, 'UI-24');
+    const lemma = page.getByLabel('英文单词');
+    await lemma.focus();
+    await expect(page.getByTestId('keyboard-dock')).toHaveAttribute('data-visible', 'true');
+    await expect(page.getByRole('navigation', { name: '主导航' })).toHaveCount(0);
+    await expectUnobstructed(lemma);
+
+    await page.getByRole('button', { name: '页面目录' }).click();
+    await page.getByRole('button', { name: /^UI-37/ }).click();
+    await expect(page.getByTestId('current-ui-id')).toHaveText('UI-37');
+    await expect(page.getByTestId('keyboard-dock')).toHaveAttribute('data-visible', 'false');
+
+    await openUi(page, 'UI-23');
+    await scrollToEnd(page);
+    await expectUnobstructed(page.getByRole('button', { name: '保存词单' }));
+    await openUi(page, 'UI-24');
+    await scrollToEnd(page);
+    await expectUnobstructed(page.getByRole('button', { name: '保存单词' }));
   });
 
   test(`${device.label} keeps primary navigation fixed above safe areas on all root screens`, async ({ page }) => {
@@ -268,6 +340,41 @@ test('core controls meet touch, focus, and disabled-state gates', async ({ page 
   expect(opacity).toBeLessThanOrEqual(0.55);
 });
 
+test('rule, help, and reset sheets expose visible keyboard focus on actionable buttons', async ({ page }) => {
+  await page.goto('/?review=1');
+  const sheets = [
+    {
+      uiId: 'UI-25',
+      open: '打开规则审核面板',
+      action: '批准规则',
+    },
+    {
+      uiId: 'UI-07',
+      open: '学习说明',
+      action: '关闭学习说明',
+    },
+    {
+      uiId: 'UI-34',
+      open: '重置 DEMO',
+      action: '取消',
+    },
+  ];
+
+  for (const sheet of sheets) {
+    await openUi(page, sheet.uiId);
+    await page.getByRole('button', { name: sheet.open, exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    const action = dialog.getByRole('button', { name: sheet.action, exact: true });
+    await tabTo(page, action);
+    await expect(action).toBeFocused();
+    await expectUnobstructed(action);
+    await expectHighContrastFocus(action);
+    await action.click();
+    await expect(dialog).not.toBeVisible();
+  }
+});
+
 test('settlement hero and device status remain legible across light and dark surfaces', async ({ page }) => {
   await page.goto('/?review=1');
   await openUi(page, 'UI-18');
@@ -311,21 +418,42 @@ test.describe('reduced motion', () => {
     await page.goto('/?review=1');
     expect(await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches)).toBe(true);
     await openUi(page, 'UI-09');
-    const row = page.getByTestId('word-row').first();
-    const rowMotion = await row.evaluate((element) => {
+    const rowMotion = await page.getByTestId('word-row').evaluateAll((rows) => rows.map((element) => {
       const style = getComputedStyle(element);
       return {
-        animationMs: parseFloat(style.animationDuration) * 1_000,
-        transitionMs: parseFloat(style.transitionDuration) * 1_000,
+        animationName: style.animationName,
+        animationDelay: style.animationDelay,
+        transitionProperty: style.transitionProperty,
+        opacity: style.opacity,
+        transform: style.transform,
       };
-    });
-    expect(rowMotion.animationMs).toBeLessThanOrEqual(0.02);
-    expect(rowMotion.transitionMs).toBeLessThanOrEqual(0.02);
+    }));
+    expect(rowMotion).toHaveLength(5);
+    for (const row of rowMotion) {
+      expect(row.animationName).toBe('none');
+      expect(row.animationDelay).toBe('0s');
+      expect(row.transitionProperty).toBe('none');
+      expect(row.opacity).toBe('1');
+      expect(row.transform).toBe('none');
+    }
 
     await openUi(page, 'UI-14');
-    const feedbackDuration = await page.getByTestId('answer-feedback').evaluate((element) =>
-      parseFloat(getComputedStyle(element).animationDuration) * 1_000,
-    );
-    expect(feedbackDuration).toBeLessThanOrEqual(0.02);
+    const feedbackMotion = await page.getByTestId('answer-feedback').evaluate((element) => {
+      const style = getComputedStyle(element);
+      return {
+        animationName: style.animationName,
+        animationDelay: style.animationDelay,
+        transitionProperty: style.transitionProperty,
+        opacity: style.opacity,
+        transform: style.transform,
+      };
+    });
+    expect(feedbackMotion).toEqual({
+      animationName: 'none',
+      animationDelay: '0s',
+      transitionProperty: 'none',
+      opacity: '1',
+      transform: 'none',
+    });
   });
 });

@@ -36,6 +36,11 @@
   outline-offset: 2px;
 }
 
+.device-screen .bottom-sheet :is(button, input, textarea, [role="button"]):focus-visible {
+  outline: 3px solid var(--green-900) !important;
+  outline-offset: 2px;
+}
+
 .device-screen .word-quest-app .challenge-screen :is(button, input, textarea, [role="button"]):focus-visible {
   outline-color: var(--amber-400) !important;
 }
@@ -2201,12 +2206,23 @@ h2 {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
+  .word-quest-app {
     scroll-behavior: auto !important;
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+  }
+
+  .word-quest-app .spin,
+  .word-quest-app .page-progress span,
+  .word-quest-app .word-row,
+  .word-quest-app .voice-bars span,
+  .word-quest-app .feedback-card {
+    animation: none !important;
+    animation-delay: 0s !important;
+    transition: none !important;
+  }
+
+  .word-quest-app .word-row,
+  .word-quest-app .feedback-card {
+    opacity: 1 !important;
+    transform: none !important;
   }
 }

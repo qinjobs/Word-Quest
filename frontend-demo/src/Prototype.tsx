@@ -57,6 +57,7 @@ import {
   KeyboardInput,
   MobileScroll,
   useKeyboard,
+  useKeyboardInsets,
 } from './mobile';
 import { CHALLENGE_WORDS, SCREEN_CATALOG } from './demo/mockData';
 import {
@@ -753,6 +754,8 @@ function GlobalScreens({ uiId, state, dispatch, navigate, openInstallSheet, revi
 }
 
 export default function Prototype() {
+  const keyboard = useKeyboard();
+  const { isKeyboardVisible } = useKeyboardInsets();
   const [initialCustom] = useState(() => loadCustomUiState());
   const [state, dispatch] = useReducer(demoReducer, undefined, () => loadDemoState(createInitialState()));
   const [currentUiId, setCurrentUiId] = useState<UiId>('UI-01');
@@ -772,8 +775,17 @@ export default function Prototype() {
   const [helpSheetOpen, setHelpSheetOpen] = useState(false);
   const screenFocusRef = useRef<HTMLElement | null>(null);
 
-  const navigate: Navigate = useCallback((uiId) => { setReviewDirect(false); setCurrentUiId(uiId); }, []);
-  const inspect: Navigate = useCallback((uiId) => { setVoicePreviewMode(false); setReviewDirect(true); setCurrentUiId(uiId); }, []);
+  const navigate: Navigate = useCallback((uiId) => {
+    keyboard.hide();
+    setReviewDirect(false);
+    setCurrentUiId(uiId);
+  }, [keyboard]);
+  const inspect: Navigate = useCallback((uiId) => {
+    keyboard.hide();
+    setVoicePreviewMode(false);
+    setReviewDirect(true);
+    setCurrentUiId(uiId);
+  }, [keyboard]);
   const startVoicePreview = useCallback(() => { setVoicePreviewMode(true); navigate('UI-10'); }, [navigate]);
   const finishVoicePreview = useCallback(() => setVoicePreviewMode(false), []);
   const openHelp = useCallback(() => setHelpSheetOpen(true), []);
@@ -844,7 +856,7 @@ export default function Prototype() {
           {content}
         </main>
       </MobileScroll>
-      {showBottomPadding ? <BottomNav active={bottomNavActive} navigate={navigate} /> : null}
+      {showBottomPadding && !isKeyboardVisible ? <BottomNav active={bottomNavActive} navigate={navigate} /> : null}
       <ReviewNavigator currentUiId={currentUiId} open={reviewOpen} setOpen={setReviewOpen} inspect={inspect} />
       <BottomSheet open={ruleSheetOpen} onOpenChange={setRuleSheetOpen} title="规则审核" description="确定性本地规则，不连接 AI。">
         <div className="sheet-review"><div><small>标准义</small><strong>勇敢的</strong></div><div><small>可接受表达</small><strong>有勇气的 | 无畏的</strong></div><div><small>冲突概念</small><strong>鲁莽的 | 害怕的</strong></div><button className="primary-button" type="button" onClick={() => { setRuleApproved(true); setRuleSheetOpen(false); }}>批准规则</button></div>
