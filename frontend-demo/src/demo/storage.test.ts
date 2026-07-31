@@ -178,6 +178,7 @@ describe('demo state storage', () => {
     ['an unsupported daily goal', { dailyGoal: 25 }],
     ['an unsupported speech mode', { speechMode: 'unknown' }],
     ['a negative pending sync count', { pendingSync: -1 }],
+    ['an unsafe pending sync count', { pendingSync: 1e100 }],
   ])('rejects persisted state with %s', (_label, patch) => {
     const storage = new MemoryStorage();
     vi.stubGlobal('localStorage', storage);

@@ -207,4 +207,13 @@ describe('five-word challenge state machine', () => {
 
     expect(demoReducer(initial, action as DemoAction)).toBe(initial);
   });
+
+  it('caps pending sync events at the largest safe integer', () => {
+    const saturated = { ...createInitialState(), pendingSync: Number.MAX_SAFE_INTEGER };
+
+    const next = demoReducer(saturated, { type: 'QUEUE_SYNC_EVENT' });
+
+    expect(next).toBe(saturated);
+    expect(next.pendingSync).toBe(Number.MAX_SAFE_INTEGER);
+  });
 });

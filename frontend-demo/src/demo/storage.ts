@@ -76,7 +76,7 @@ const normalizeState = (value: Record<string, unknown>): DemoState | null => {
     || !(value.activeWordId === null || typeof value.activeWordId === 'string')
     || typeof value.levelComplete !== 'boolean'
     || !(typeof value.pendingSync === 'number'
-      && Number.isInteger(value.pendingSync)
+      && Number.isSafeInteger(value.pendingSync)
       && value.pendingSync >= 0)
     || !isRecord(wordStates)
     || !hasExactKeys(wordStates, LEVEL_WORD_IDS)

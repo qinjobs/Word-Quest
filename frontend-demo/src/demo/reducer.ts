@@ -149,7 +149,9 @@ export function demoReducer(state: DemoState, action: DemoAction): DemoState {
       return completeActiveWord(state, action.wordId, scoreAnswer(word, '', true));
     }
     case 'QUEUE_SYNC_EVENT':
-      return { ...state, pendingSync: state.pendingSync + 1 };
+      return state.pendingSync >= Number.MAX_SAFE_INTEGER
+        ? state
+        : { ...state, pendingSync: state.pendingSync + 1 };
     case 'RETRY_SYNC':
       return state.pendingSync === 0 ? state : { ...state, pendingSync: 0 };
     case 'RESET':
