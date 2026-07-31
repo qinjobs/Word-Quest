@@ -22,6 +22,6 @@ describe('scoreAnswer', () => {
   });
 
   it('scores a revealed answer as revealed', () => {
-    expect(scoreAnswer(range, '范围', true)).toMatchObject({ grade: 'revealed', confidence: 1 });
+    expect(scoreAnswer(range, '', true)).toMatchObject({ grade: 'revealed', confidence: 1 });
   });
 });
