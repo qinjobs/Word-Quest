@@ -9,15 +9,40 @@
   --orange-500: #f47745;
   --paper: #f8fbf8;
   --ink: #14382f;
-  --muted: #668078;
+  --muted: #87a89f;
   --line: #d9e7df;
   --shadow: 0 16px 40px rgba(5, 46, 38, 0.12);
 }
 
 .word-quest-app {
+  --green-950: #052e26;
+  --green-900: #073f34;
+  --green-800: #0a5b49;
+  --green-500: #36d47a;
+  --amber-400: #f7be4a;
+  --orange-500: #f47745;
+  --paper: #f8fbf8;
+  --ink: #14382f;
+  --muted: #87a89f;
   background: var(--paper);
   color: var(--ink);
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.device-screen .word-quest-app :is(button, input, textarea, [role="button"]):focus-visible,
+.device-screen .bottom-nav button:focus-visible,
+.review-navigator button:focus-visible {
+  outline: 3px solid var(--green-900) !important;
+  outline-offset: 2px;
+}
+
+.device-screen .word-quest-app .challenge-screen :is(button, input, textarea, [role="button"]):focus-visible {
+  outline-color: var(--amber-400) !important;
+}
+
+.word-quest-app button:disabled {
+  opacity: 0.5;
+  filter: saturate(0.35);
 }
 
 .word-quest-app .mobile-scroll-content,
@@ -683,10 +708,10 @@ h2 {
 }
 
 .bottom-nav {
-  position: fixed;
+  position: absolute;
   z-index: 30;
   right: 14px;
-  bottom: calc(var(--mobile-safe-area-height) + 10px);
+  bottom: calc(var(--device-safe-area-bottom, 34px) + 10px);
   left: 14px;
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -695,6 +720,10 @@ h2 {
   border-radius: 20px;
   background: rgba(255, 255, 255, 0.97);
   box-shadow: 0 12px 38px rgba(5, 46, 38, 0.19);
+}
+
+.mobile-app-viewport[data-platform="android"] > .bottom-nav {
+  bottom: 10px;
 }
 
 .bottom-nav button {
@@ -810,6 +839,18 @@ h2 {
   text-align: center;
 }
 
+.result-screen > h1 {
+  color: #fff;
+}
+
+.device-screen:has(.theme-deep .result-screen) .status-bar {
+  color: var(--ink);
+}
+
+.device-screen:has(.theme-deep .result-screen) .status-indicator-svg {
+  filter: none;
+}
+
 .today-complete .success-orbit,
 .result-screen .success-orbit {
   margin-top: 8px;
@@ -854,9 +895,7 @@ h2 {
 
 .challenge-screen {
   gap: 12px;
-  background:
-    radial-gradient(circle at 80% 18%, rgba(54, 212, 122, 0.09), transparent 27%),
-    linear-gradient(180deg, var(--green-900), var(--green-950));
+  background: var(--green-950);
   color: #fff;
 }
 
@@ -912,10 +951,29 @@ h2 {
   overflow: hidden;
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 15px;
-  background: #fff;
+  background: var(--paper);
   color: var(--ink);
   box-shadow: 0 7px 18px rgba(0, 22, 16, 0.18);
+  animation: word-row-enter 240ms ease-out both;
   transition: transform 210ms ease, border-color 210ms ease;
+}
+
+.word-row:nth-child(1) { animation-delay: 0ms; }
+.word-row:nth-child(2) { animation-delay: 40ms; }
+.word-row:nth-child(3) { animation-delay: 80ms; }
+.word-row:nth-child(4) { animation-delay: 120ms; }
+.word-row:nth-child(5) { animation-delay: 160ms; }
+
+@keyframes word-row-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .word-row--active {
@@ -1145,7 +1203,20 @@ h2 {
 
 .feedback-card {
   align-items: stretch;
+  animation: feedback-reveal 220ms ease-out both;
   text-align: left;
+}
+
+@keyframes feedback-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .feedback-card--correct { border-color: rgba(54, 212, 122, 0.55); }
@@ -2005,7 +2076,7 @@ h2 {
 
 .review-trigger {
   display: flex;
-  min-height: 42px;
+  min-height: 44px;
   align-items: center;
   gap: 8px;
   padding: 0 12px;
@@ -2047,7 +2118,7 @@ h2 {
 
 .review-panel__header > div { display: flex; flex-direction: column; gap: 4px; }
 .review-panel__header small { color: var(--green-700); font-size: 9px; font-weight: 800; letter-spacing: .12em; }
-.review-panel__header button { display: grid; width: 36px; height: 36px; place-items: center; border: 0; border-radius: 10px; background: #eaf2ee; color: var(--green-900); }
+.review-panel__header button { display: grid; width: 44px; height: 44px; place-items: center; border: 0; border-radius: 10px; background: #eaf2ee; color: var(--green-900); }
 
 .review-list {
   max-height: min(690px, calc(100vh - 112px));
@@ -2058,7 +2129,7 @@ h2 {
 .review-list button {
   display: grid;
   width: 100%;
-  min-height: 42px;
+  min-height: 44px;
   grid-template-columns: 52px minmax(0, 1fr) 16px;
   align-items: center;
   gap: 7px;
