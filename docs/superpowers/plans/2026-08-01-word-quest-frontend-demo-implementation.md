@@ -494,14 +494,14 @@ Create `tools/build_word_import_template.mjs`，只 import `node:fs/promises`、
 instructions.getRange("B4").formulas = [["=COUNTA('words'!A2:A1001)"]];
 instructions.getRange("B5").formulas = [["=COUNTA('meanings'!A2:A2001)"]];
 instructions.getRange("B6").formulas = [["=COUNTA('list_items'!A2:A1001)"]];
-instructions.getRange("B7").formulas = [["=COUNTIF('meanings'!H2:H2001,\"<>approved\")-COUNTBLANK('meanings'!H2:H2001)"]];
+instructions.getRange("B7").formulas = [["=COUNTIF('meanings'!A2:A2001,\"<>\")-COUNTIFS('meanings'!A2:A2001,\"<>\",'meanings'!H2:H2001,\"approved\")"]];
 ```
 
 验证范围：`words!D2:D1001` 词性枚举；`meanings!G2:G2001` 整数 1–999；`meanings!H2:H2001` draft/reviewing/approved/rejected；`list_items!D2:E1001` 1–12；`F2:F1001` 1–5；`G2:G1001` 1–1000。
 
 - [ ] **Step 5: 应用专业格式**
 
-隐藏 gridlines、冻结表头、创建唯一命名 tables；标题深绿、表头中绿、输入区白色；ID/lemma 为文本；条件格式突出空必填、重复 ID/sense_key、非 approved meanings。只格式化使用区与预留区。
+隐藏 gridlines、冻结表头、创建唯一命名 tables；标题深绿、表头中绿、输入区白色；ID/lemma 为文本；条件格式突出空必填、重复 ID/sense_key、非 approved meanings。`list_items.sort_order` 重复仅在同一 `list_key` 内判定，不同词单允许使用相同顺序号。只格式化使用区与预留区。
 
 - [ ] **Step 6: 导出并渲染四个 Sheet**
 

@@ -1,3 +1,15 @@
+/**
+ * Reproduce from the repository root:
+ *
+ *   cd '/Users/jobs/Documents/CODEX/英文单词'
+ *   artifact_run_dir="$(mktemp -d /tmp/wordquest-artifact.XXXXXX)"
+ *   ln -s /Users/jobs/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules "$artifact_run_dir/node_modules"
+ *   ln -s "$PWD/tools/build_word_import_template.mjs" "$artifact_run_dir/build_word_import_template.mjs"
+ *   /Users/jobs/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin/node --preserve-symlinks-main "$artifact_run_dir/build_word_import_template.mjs"
+ *
+ * The workbook content and rendered previews are idempotent. Threaded comments
+ * carry generated timestamps, so the XLSX archive byte size may differ per run.
+ */
 import fs from "node:fs/promises";
 import path from "node:path";
 import {
@@ -7,14 +19,16 @@ import {
 } from "@oai/artifact-tool";
 
 const ROOT_DIR = process.cwd();
-const OUTPUT_DIR = path.join(
-  ROOT_DIR,
-  "outputs",
-  "019fb75e-ac97-7103-846a-05fad65734cb",
-);
-const PREVIEW_DIR = path.join(OUTPUT_DIR, "workbook-preview");
-const OUTPUT_PATH = path.join(OUTPUT_DIR, "Word-Quest-词库导入模板.xlsx");
-const INSPECT_SPILL_PATH = `${OUTPUT_PATH}.inspect.ndjson`;
+const OUTPUT_PARENT_DIR = path.join(ROOT_DIR, "outputs");
+const OUTPUT_DIR_NAME = "019fb75e-ac97-7103-846a-05fad65734cb";
+const FINAL_OUTPUT_DIR = path.join(OUTPUT_PARENT_DIR, OUTPUT_DIR_NAME);
+const WORKBOOK_FILE_NAME = "Word-Quest-词库导入模板.xlsx";
+const FINAL_OUTPUT_PATH = path.join(FINAL_OUTPUT_DIR, WORKBOOK_FILE_NAME);
+
+const UNREVIEWED_MEANINGS_FORMULA =
+  '=COUNTIF(\'meanings\'!A2:A2001,"<>")-COUNTIFS(\'meanings\'!A2:A2001,"<>",\'meanings\'!H2:H2001,"approved")';
+const DUPLICATE_SORT_ORDER_FORMULA =
+  '=AND($A2<>"",$G2<>"",COUNTIFS($A$2:$A$1001,$A2,$G$2:$G$1001,$G2)>1)';
 
 const COLORS = {
   deepGreen: "#123F33",
@@ -157,6 +171,55 @@ function assert(condition, message) {
   }
 }
 
+async function pathExists(targetPath) {
+  try {
+    await fs.access(targetPath);
+    return true;
+  } catch (error) {
+    if (error?.code === "ENOENT") return false;
+    throw error;
+  }
+}
+
+function verifyUnreviewedFormulaScenarios() {
+  const scenarios = [
+    { name: "approved", status: "approved", expected: 0 },
+    { name: "blank", status: null, expected: 1 },
+    { name: "draft", status: "draft", expected: 1 },
+  ];
+
+  for (const scenario of scenarios) {
+    const workbook = Workbook.create();
+    const meanings = workbook.worksheets.add("meanings");
+    const verification = workbook.worksheets.add("verification");
+    meanings.getRange("A1:H2").values = [
+      MEANING_HEADERS,
+      ["w-test", "test#general", "测试", null, "测试", null, 1, scenario.status],
+    ];
+    verification.getRange("A1").formulas = [[UNREVIEWED_MEANINGS_FORMULA]];
+    const result = verification.getRange("A1").values[0][0];
+    assert(result === scenario.expected, `B7 ${scenario.name} scenario expected ${scenario.expected}, got ${result}`);
+  }
+}
+
+function verifyGroupedSortOrderFormula() {
+  const workbook = Workbook.create();
+  const sheet = workbook.worksheets.add("list_items");
+  sheet.getRange("A1:H4").values = [
+    [...LIST_ITEM_HEADERS, "is_duplicate_in_list"],
+    ["list-alpha", "w0001", "range#general", 7, 12, 2, 1, null],
+    ["list-alpha", "w0002", "prejudice#general", 7, 12, 4, 1, null],
+    ["list-beta", "w0003", "forecast#general", 7, 12, 3, 1, null],
+  ];
+  sheet.getRange("H2").formulas = [[DUPLICATE_SORT_ORDER_FORMULA]];
+  sheet.getRange("H2:H4").fillDown();
+  const results = sheet.getRange("H2:H4").values.map((row) => row[0]);
+  assert(
+    JSON.stringify(results) === JSON.stringify([true, true, false]),
+    `grouped sort_order duplicate results expected [true,true,false], got ${JSON.stringify(results)}`,
+  );
+}
+
 function addSectionTitle(sheet, rangeAddress, title) {
   const range = sheet.getRange(rangeAddress);
   range.merge();
@@ -252,7 +315,7 @@ function createInstructionsSheet(workbook) {
   sheet.getRange("B4").formulas = [["=COUNTA('words'!A2:A1001)"]];
   sheet.getRange("B5").formulas = [["=COUNTA('meanings'!A2:A2001)"]];
   sheet.getRange("B6").formulas = [["=COUNTA('list_items'!A2:A1001)"]];
-  sheet.getRange("B7").formulas = [["=COUNTIF('meanings'!H2:H2001,\"<>approved\")-COUNTBLANK('meanings'!H2:H2001)"]];
+  sheet.getRange("B7").formulas = [[UNREVIEWED_MEANINGS_FORMULA]];
   sheet.getRange("B4:B7").format = {
     fill: COLORS.white,
     font: { bold: true, color: COLORS.deepGreen },
@@ -474,9 +537,10 @@ function createListItemsSheet(workbook) {
     '=AND($D2<>"",$E2<>"",$E2<$D2)',
     { fill: COLORS.errorFill, font: { color: COLORS.errorText, bold: true } },
   );
-  sheet.getRange("G2:G1001").conditionalFormats.add("duplicateValues", {
-    format: { fill: COLORS.warningFill, font: { color: COLORS.warningText, bold: true } },
-  });
+  sheet.getRange("G2:G1001").conditionalFormats.addCustom(
+    DUPLICATE_SORT_ORDER_FORMULA,
+    { fill: COLORS.warningFill, font: { color: COLORS.warningText, bold: true } },
+  );
   sheet.getRange("A2:G6").format.rowHeight = 35;
 
   workbook.comments.addThread(
@@ -518,7 +582,7 @@ async function inspectWorkbook(workbook) {
     "=COUNTA('words'!A2:A1001)",
     "=COUNTA('meanings'!A2:A2001)",
     "=COUNTA('list_items'!A2:A1001)",
-    '=COUNTIF(\'meanings\'!H2:H2001,"<>approved")-COUNTBLANK(\'meanings\'!H2:H2001)',
+    UNREVIEWED_MEANINGS_FORMULA,
   ];
   assert(
     formulaMatrix.map((row) => row[0]).every((formula, index) => formula === expectedFormulas[index]),
@@ -594,7 +658,7 @@ async function inspectWorkbook(workbook) {
   return { actualSheetNames, tableNames };
 }
 
-async function renderPreviews(workbook) {
+async function renderPreviews(workbook, previewDir) {
   const renderSpecs = [
     { sheetName: "填写说明", range: `A1:H${35 + FIELD_ROWS.length}`, scale: 1.35 },
     { sheetName: "words", range: "A1:G6", scale: 1.5 },
@@ -609,54 +673,120 @@ async function renderPreviews(workbook) {
       scale: spec.scale,
       format: "png",
     });
-    const imagePath = path.join(PREVIEW_DIR, `${spec.sheetName}.png`);
+    const imagePath = path.join(previewDir, `${spec.sheetName}.png`);
     await fs.writeFile(imagePath, new Uint8Array(await image.arrayBuffer()));
     const imageStats = await fs.stat(imagePath);
     assert(imageStats.size > 0, `${spec.sheetName} preview must be non-empty`);
   }
 }
 
+async function publishStagingDirectory(stagingDir, backupDir) {
+  let oldOutputMoved = false;
+
+  try {
+    if (await pathExists(FINAL_OUTPUT_DIR)) {
+      await fs.rename(FINAL_OUTPUT_DIR, backupDir);
+      oldOutputMoved = true;
+    }
+    await fs.rename(stagingDir, FINAL_OUTPUT_DIR);
+  } catch (publishError) {
+    try {
+      if (oldOutputMoved && await pathExists(backupDir)) {
+        await fs.rename(backupDir, FINAL_OUTPUT_DIR);
+      }
+    } catch (rollbackError) {
+      throw new Error(
+        `Output publish failed and rollback failed: publish=${publishError.message}; rollback=${rollbackError.message}`,
+        { cause: publishError },
+      );
+    }
+    throw new Error(`Output publish failed; previous output was restored: ${publishError.message}`, {
+      cause: publishError,
+    });
+  }
+
+  if (oldOutputMoved) {
+    await fs.rm(backupDir, { recursive: true, force: false });
+  }
+}
+
 async function buildWorkbook() {
-  await fs.mkdir(OUTPUT_DIR, { recursive: true });
-  await fs.rm(INSPECT_SPILL_PATH, { force: true });
-  await fs.rm(PREVIEW_DIR, { recursive: true, force: true });
-  await fs.mkdir(PREVIEW_DIR, { recursive: true });
+  verifyUnreviewedFormulaScenarios();
+  verifyGroupedSortOrderFormula();
 
-  const workbook = Workbook.create();
-  workbook.comments.setSelf({ displayName: "jobs" });
+  await fs.mkdir(OUTPUT_PARENT_DIR, { recursive: true });
+  const runId = `${process.pid}-${Date.now()}`;
+  const stagingDir = path.join(OUTPUT_PARENT_DIR, `.${OUTPUT_DIR_NAME}.staging-${runId}`);
+  const backupDir = path.join(OUTPUT_PARENT_DIR, `.${OUTPUT_DIR_NAME}.backup-${runId}`);
+  const stagingPreviewDir = path.join(stagingDir, "workbook-preview");
+  const stagingOutputPath = path.join(stagingDir, WORKBOOK_FILE_NAME);
+  const stagingInspectSpillPath = `${stagingOutputPath}.inspect.ndjson`;
 
-  // All cross-sheet formula targets must exist before formulas are written.
-  workbook.worksheets.add("填写说明");
-  workbook.worksheets.add("words");
-  workbook.worksheets.add("meanings");
-  workbook.worksheets.add("list_items");
+  await fs.mkdir(stagingDir, { recursive: false });
+  await fs.mkdir(stagingPreviewDir, { recursive: false });
 
-  createInstructionsSheet(workbook);
-  createWordsSheet(workbook);
-  createMeaningsSheet(workbook);
-  createListItemsSheet(workbook);
-  verifyRelationships(workbook);
+  try {
+    const workbook = Workbook.create();
+    workbook.comments.setSelf({ displayName: "jobs" });
 
-  const xlsx = await SpreadsheetFile.exportXlsx(workbook);
-  await xlsx.save(OUTPUT_PATH);
-  const workbookStats = await fs.stat(OUTPUT_PATH);
-  assert(workbookStats.size > 0, "exported workbook must be non-empty");
+    // All cross-sheet formula targets must exist before formulas are written.
+    workbook.worksheets.add("填写说明");
+    workbook.worksheets.add("words");
+    workbook.worksheets.add("meanings");
+    workbook.worksheets.add("list_items");
 
-  const exportedWorkbook = await SpreadsheetFile.importXlsx(await FileBlob.load(OUTPUT_PATH));
-  const inspection = await inspectWorkbook(exportedWorkbook);
-  await renderPreviews(exportedWorkbook);
-  await fs.rm(INSPECT_SPILL_PATH, { force: true });
+    createInstructionsSheet(workbook);
+    createWordsSheet(workbook);
+    createMeaningsSheet(workbook);
+    createListItemsSheet(workbook);
+    verifyRelationships(workbook);
 
-  console.log(JSON.stringify({
-    output: OUTPUT_PATH,
-    bytes: workbookStats.size,
-    sheets: inspection.actualSheetNames,
-    sampleRows: { words: 5, meanings: 5, list_items: 5 },
-    tables: inspection.tableNames,
-    validations: 6,
-    formulaErrors: 0,
-    previews: ["填写说明.png", "words.png", "meanings.png", "list_items.png"],
-  }, null, 2));
+    const xlsx = await SpreadsheetFile.exportXlsx(workbook);
+    await xlsx.save(stagingOutputPath);
+    const workbookStats = await fs.stat(stagingOutputPath);
+    assert(workbookStats.size > 0, "exported workbook must be non-empty");
+
+    const exportedWorkbook = await SpreadsheetFile.importXlsx(await FileBlob.load(stagingOutputPath));
+    const inspection = await inspectWorkbook(exportedWorkbook);
+    await renderPreviews(exportedWorkbook, stagingPreviewDir);
+    await fs.rm(stagingInspectSpillPath, { force: true });
+
+    await publishStagingDirectory(stagingDir, backupDir);
+    assert(await pathExists(FINAL_OUTPUT_PATH), "published workbook must exist");
+    for (const previewName of ["填写说明.png", "words.png", "meanings.png", "list_items.png"]) {
+      assert(
+        await pathExists(path.join(FINAL_OUTPUT_DIR, "workbook-preview", previewName)),
+        `published preview ${previewName} must exist`,
+      );
+    }
+
+    console.log(JSON.stringify({
+      output: FINAL_OUTPUT_PATH,
+      bytes: workbookStats.size,
+      sheets: inspection.actualSheetNames,
+      sampleRows: { words: 5, meanings: 5, list_items: 5 },
+      tables: inspection.tableNames,
+      validations: 6,
+      selfTests: {
+        unreviewedMeanings: { approved: 0, blank: 1, draft: 1 },
+        groupedSortOrderDuplicates: [true, true, false],
+      },
+      formulaErrors: 0,
+      previews: ["填写说明.png", "words.png", "meanings.png", "list_items.png"],
+    }, null, 2));
+  } catch (error) {
+    try {
+      if (await pathExists(stagingDir)) {
+        await fs.rm(stagingDir, { recursive: true, force: false });
+      }
+    } catch (cleanupError) {
+      throw new Error(
+        `Workbook build failed and staging cleanup failed: build=${error.message}; cleanup=${cleanupError.message}`,
+        { cause: error },
+      );
+    }
+    throw error;
+  }
 }
 
 await buildWorkbook();

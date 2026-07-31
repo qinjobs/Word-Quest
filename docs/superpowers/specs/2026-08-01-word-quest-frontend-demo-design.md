@@ -218,8 +218,8 @@ Mock 评分规则固定且可复现：标准中文义返回 Correct；相关但�
 
 - 表头冻结、筛选、清晰列宽和隐藏网格线。
 - `part_of_speech`、`review_status`、年级和难度使用数据验证下拉框。
-- 必填空值、重复 ID、未审核 meanings 使用条件格式突出。
-- `填写说明` 使用公式展示 words/meanings/list_items 行数和未审核数。
+- 必填空值、重复 ID、未审核 meanings 使用条件格式突出；`list_items.sort_order` 仅在同一 `list_key` 内检查重复。
+- `填写说明` 使用公式展示 words/meanings/list_items 行数和未审核数。未审核数按“有效 meaning 行数减去已 approved 行数”计算，因此已填 `word_id` 但 `review_status` 为空的行也必须计入未审核。统计公式固定为 `=COUNTIF('meanings'!A2:A2001,"<>")-COUNTIFS('meanings'!A2:A2001,"<>",'meanings'!H2:H2001,"approved")`。
 - 预置参考图 5 词的完整样例；最终用户可删除样例后填写。
 - 导出前检查关键区域、公式错误和四个 Sheet 的渲染结果。
 
