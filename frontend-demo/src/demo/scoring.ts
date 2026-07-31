@@ -5,10 +5,9 @@ const normalizeAnswer = (value: string): string => value
   .replace(/[，。！？；：、“”‘’（）【】《》、\s]/g, '')
   .toLowerCase();
 
-const includesNormalized = (values: string[], answer: string): string | undefined => values.find((value) => {
-  const candidate = normalizeAnswer(value);
-  return candidate.includes(answer) || answer.includes(candidate);
-});
+const findExactNormalized = (values: string[], answer: string): string | undefined => values.find(
+  (value) => normalizeAnswer(value) === answer,
+);
 
 export function scoreAnswer(word: ChallengeWord, answer: string, revealed = false): ScoreResult {
   if (revealed) {
@@ -21,12 +20,12 @@ export function scoreAnswer(word: ChallengeWord, answer: string, revealed = fals
     return { grade: 'wrong', confidence: 0.95, matched: exactConflict ? [exactConflict] : [], missing: [word.definition], feedback: !normalized ? '请输入你的释义。' : '该释义与目标词不符。' };
   }
 
-  const correct = includesNormalized([word.definition, ...word.accepted], normalized);
+  const correct = findExactNormalized([word.definition, ...word.accepted], normalized);
   if (correct) {
     return { grade: 'correct', confidence: 0.95, matched: [correct], missing: [], feedback: '回答正确。' };
   }
 
-  const partial = word.partial.find((value) => normalizeAnswer(value) === normalized);
+  const partial = findExactNormalized(word.partial, normalized);
   if (partial) {
     return { grade: 'partial', confidence: 0.7, matched: [partial], missing: [word.definition], feedback: '方向接近，再补充准确释义。' };
   }
