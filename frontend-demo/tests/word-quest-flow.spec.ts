@@ -25,7 +25,7 @@ test('student completes login, onboarding, and a ten-word challenge', async ({ p
   await page.getByRole('button', { name: '下一步' }).click();
   await page.getByRole('radio', { name: '每天 10 词' }).click();
   await page.getByRole('button', { name: '下一步' }).click();
-  await page.getByRole('radio', { name: '在线语音 + 文字降级' }).click();
+  await page.getByRole('radio', { name: '设备侧离线语音' }).click();
   await page.getByRole('button', { name: '完成设置' }).click();
 
   await expect(page.getByText('10 个待学')).toBeVisible();

@@ -41,7 +41,7 @@ async function completeOnboarding(page: Page) {
   await page.getByRole('button', { name: '下一步' }).click();
   await page.getByRole('radio', { name: '每天 10 词' }).click();
   await page.getByRole('button', { name: '下一步' }).click();
-  await page.getByRole('radio', { name: '在线语音 + 文字降级' }).click();
+  await page.getByRole('radio', { name: '设备侧离线语音' }).click();
   await page.getByRole('button', { name: '完成设置' }).click();
   await expect(page.getByTestId('current-ui-id')).toHaveText('UI-07');
 }
@@ -461,4 +461,45 @@ test('selection controls expose radio semantics, navigation focus, and page help
   await expect(page.getByRole('dialog')).toContainText('不连接真实短信、语音、AI 或云同步');
   await page.getByRole('button', { name: '关闭学习说明' }).click();
   await expect(page.getByRole('dialog')).not.toBeVisible();
+});
+
+test('UI-06 and UI-32 consistently model offline device speech capability', async ({ page }) => {
+  await page.goto('/?review=1');
+  await openUi(page, 'UI-06');
+
+  const deviceOffline = page.getByRole('radio', {
+    name: /设备侧离线语音.*本机中文 ASR 可用，离线时也可语音作答/,
+  });
+  const cloudOnline = page.getByRole('radio', {
+    name: /在线云端语音.*需联网；离线时自动降级为中文文字作答/,
+  });
+  const textOffline = page.getByRole('radio', {
+    name: /离线文字模式.*设备 ASR 不可用，仅使用中文文字作答/,
+  });
+
+  await expect(deviceOffline).toHaveAttribute('aria-checked', 'true');
+  await expect(cloudOnline).toBeVisible();
+  await expect(textOffline).toBeVisible();
+  await expect(page.getByText('能力检测为确定性 Mock，不代表真实设备结果')).toBeVisible();
+
+  await cloudOnline.click();
+  await expect(cloudOnline).toHaveAttribute('aria-checked', 'true');
+
+  await openUi(page, 'UI-32');
+  await expect(page.getByRole('radio', {
+    name: /设备侧离线语音.*本机中文 ASR 可用，离线时也可语音作答/,
+  })).toBeVisible();
+  await expect(page.getByRole('radio', {
+    name: /在线云端语音.*需联网；离线时自动降级为中文文字作答/,
+  })).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByRole('radio', {
+    name: /离线文字模式.*设备 ASR 不可用，仅使用中文文字作答/,
+  })).toBeVisible();
+  await expect(page.getByText('以下结果为本地 Mock，不访问硬件权限。')).toBeVisible();
+
+  await page.reload();
+  await openUi(page, 'UI-32');
+  await expect(page.getByRole('radio', {
+    name: /在线云端语音.*需联网；离线时自动降级为中文文字作答/,
+  })).toHaveAttribute('aria-checked', 'true');
 });

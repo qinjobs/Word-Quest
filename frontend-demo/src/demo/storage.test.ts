@@ -94,6 +94,16 @@ describe('demo state storage', () => {
     });
   });
 
+  it('keeps the legacy hybrid value so existing sessions map to device-side offline speech', () => {
+    const storage = new MemoryStorage();
+    vi.stubGlobal('localStorage', storage);
+    const fallback = createInitialState();
+
+    persist(storage, { speechMode: 'hybrid' });
+
+    expect(loadDemoState(fallback)).toMatchObject({ speechMode: 'hybrid' });
+  });
+
   it('returns the fallback for missing or malformed persisted data', () => {
     const storage = new MemoryStorage();
     vi.stubGlobal('localStorage', storage);
