@@ -801,7 +801,12 @@ export default function Prototype() {
   }, [customListName, customWords, feedbackEnabled, ruleApproved]);
 
   useEffect(() => {
-    const frame = window.requestAnimationFrame(() => screenFocusRef.current?.focus({ preventScroll: true }));
+    const frame = window.requestAnimationFrame(() => {
+      const screenElement = screenFocusRef.current;
+      const scrollContainer = screenElement?.closest<HTMLElement>('.mobile-scroll');
+      if (scrollContainer) scrollContainer.scrollTop = 0;
+      screenElement?.focus({ preventScroll: true });
+    });
     return () => window.cancelAnimationFrame(frame);
   }, [currentUiId]);
 

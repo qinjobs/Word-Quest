@@ -158,6 +158,20 @@ test('core demo controls expose observable local behavior', async ({ page }) => 
   await expect(page.getByTestId('current-ui-id')).toHaveText('UI-07');
 });
 
+test('navigating to another screen resets the shared mobile scroll position', async ({ page }) => {
+  await page.goto('/?review=1');
+  await openUi(page, 'UI-18');
+
+  const mobileScroll = page.locator('.mobile-scroll');
+  await mobileScroll.evaluate((element) => {
+    element.scrollTop = element.scrollHeight;
+  });
+  await expect.poll(() => mobileScroll.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+
+  await openUi(page, 'UI-27');
+  await expect.poll(() => mobileScroll.evaluate((element) => element.scrollTop)).toBe(0);
+});
+
 test('sign out persists across reload while retaining local learning state', async ({ page }) => {
   await page.goto('/');
   await completeOnboarding(page);
