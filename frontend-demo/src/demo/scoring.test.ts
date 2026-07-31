@@ -43,6 +43,8 @@ describe('scoreAnswer', () => {
 
   it.each([
     ['whitespace and Chinese punctuation around an accepted answer', ' ， 范 围 。 ', 'correct'],
+    ['ASCII period around an accepted answer', '范围.', 'correct'],
+    ['ASCII comma around an accepted answer', '范围,', 'correct'],
     ['an empty answer', '', 'wrong'],
     ['a one-character fragment', '范', 'wrong'],
     ['another one-character fragment', '一', 'wrong'],

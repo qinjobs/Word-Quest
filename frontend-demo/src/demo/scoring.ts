@@ -2,7 +2,7 @@ import type { ChallengeWord, ScoreResult } from './types';
 
 const normalizeAnswer = (value: string): string => value
   .trim()
-  .replace(/[，。！？；：、“”‘’（）【】《》、\s]/g, '')
+  .replace(/[\s，。！？；：、“”‘’（）【】《》、.,!?;:'"()\[\]{}]/g, '')
   .toLowerCase();
 
 const findExactNormalized = (values: string[], answer: string): string | undefined => values.find(
