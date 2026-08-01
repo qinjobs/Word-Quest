@@ -29,12 +29,13 @@ PAGE_HEIGHT_DXA = 15840
 CONTENT_WIDTH_DXA = 9360
 TABLE_INDENT_DXA = 120
 
-# LibreOffice headless on macOS may ignore w:eastAsia fallback when the Latin
-# face has no CJK glyphs. Use one Unicode face for both ranges so rendered QA
-# matches the DOCX text deterministically.
+# Arial Unicode MS is present on the supported macOS workstation and its
+# editable-embedding license bit is enabled. Canonical LibreOffice renders it
+# reliably when its isolated fontconfig can see a task-local copy of the TTF.
+# Assign the CJK-capable face to every OOXML range so fallback cannot drop text.
 FONT_LATIN = "Arial Unicode MS"
 FONT_CJK = "Arial Unicode MS"
-FONT_MONO = "Consolas"
+FONT_MONO = "Arial Unicode MS"
 
 NAVY = "16324F"
 BLUE = "2E74B5"
@@ -71,10 +72,10 @@ INTERFACES: tuple[InterfaceSpec, ...] = (
     InterfaceSpec("UI-03", "启动与登录", "验证码校验", "/login/verify", "完成登录或注册并建立设备会话。", "UI-02 发送成功进入；校验成功进入引导或今日首页，返回可修改手机号。", "六位验证码输入、脱敏手机号、倒计时、重发和确认按钮。", "支持系统短信验证码自动填充；填满后可自动提交，但必须显示校验状态。", "POST /auth/sms/verify；成功接收 Access Token 与轮换用 Refresh Token。", "错误、过期、重试次数过多和时钟倒计时异常要区分；重发保持当前手机号。"),
     InterfaceSpec("UI-04", "启动与登录", "年级选择", "/onboarding/grade", "确定默认系统词单和内容难度范围。", "新账号登录后进入；保存后进入 UI-05。", "小学低年级、小学高年级、初中三个清晰选项及可稍后修改说明。", "单选并继续；不要求输入学校、班级或真实年龄。", "PATCH /profile，保存 grade_band。", "请求失败保留选择；没有选择时禁止继续；屏幕阅读器需朗读选中状态。"),
     InterfaceSpec("UI-05", "启动与登录", "每日词量设置", "/onboarding/goal", "设置每天新词与复习任务的总目标。", "UI-04 保存后进入；保存后进入 UI-06。", "10、20、30 三档推荐值和预计用时说明。", "默认选中 20；允许单选，不开放任意数字避免首版配置复杂。", "PATCH /profile，保存 daily_word_goal。", "保存失败可重试；设置只影响后续队列，不重写已开始的关卡。"),
-    InterfaceSpec("UI-06", "启动与登录", "设备能力检测", "/onboarding/capabilities", "检测麦克风、网络和设备侧中文语音能力并明确降级路径。", "UI-05 后进入，也可从设备设置重新检测；完成后进入今日首页。", "麦克风权限、on-device ASR、中文语言包、云端语音和文字离线五项状态。", "按需申请麦克风权限；支持下载语言包时由用户明确触发；允许以文字模式继续。", "浏览器能力 API、本地探测；只在需要时调用轻量后端健康检查。", "权限拒绝、浏览器不支持、语言包不可用和下载失败必须分别说明；不能按机型硬编码结果。"),
+    InterfaceSpec("UI-06", "启动与登录", "设备能力检测", "/onboarding/capabilities", "检测麦克风、网络和设备侧中文语音能力，并明确三种降级路径。", "UI-05 后进入，也可从设备设置重新检测；完成后进入今日首页。", "前端 DEMO 以 Mock 展示三种能力：设备侧离线语音、在线云端语音、离线文字；同时显示麦克风、网络与最近检测状态。", "可切换三种 Mock 能力并观察对应引导；真实环境按需申请麦克风权限，无语音能力时仍允许文字继续。", "DEMO 使用本地 Mock capability snapshot；产品化后接入浏览器能力 API、设备侧探测和云端健康检查。", "Mock 状态必须可重现；真实检测需区分不支持、未授权、未下载与暂时故障，不能按机型硬编码结果。"),
     InterfaceSpec("UI-07", "今日任务", "今日首页", "/today", "让学生快速理解今天剩余任务并开始学习。", "登录或引导完成后默认进入；可进入本关预览、词库、进度或我的。", "剩余总数、新词、待复习、连续学习天数、当前关卡和唯一主按钮。", "点击开始闯关；下拉刷新只更新任务，不丢失未同步事件。", "GET /learning/today、GET /progress/summary；本地合并待同步数量。", "无任务显示今日完成；离线显示缓存时间；接口失败提供重试而不是空白页。"),
-    InterfaceSpec("UI-08", "今日任务", "本关预览", "/learning/sessions/{id}/preview", "在开始前说明本关词数、构成和预计用时。", "UI-07 点击开始进入；确认进入 UI-09，取消返回今日首页。", "10 个词、复习词与新词数量、预计 2–4 分钟、当前语音模式。", "主操作为进入本关；次操作为返回，不展示词表答案。", "POST /learning/sessions 创建或恢复 session；结果必须幂等。", "离线时使用缓存队列创建本地 session；队列不足时提示联网补充。"),
-    InterfaceSpec("UI-09", "闯关作答", "待作答", "answer.idle", "显示英文词并等待学生开始语音或文字回答。", "UI-08 或上一词反馈进入；开始录音进入 UI-10，切换文字后进入 UI-12，点击不会进入 UI-17。", "英文单词、音标、发音按钮、进度、麦克风按钮、文字输入切换和不会按钮。", "主操作为按住或点击录音；发音播放不可遮挡回答；防止快速重复创建录音。", "读取当前 LearningItem；播放 SpeechSynthesis；不在此状态写入评分。", "无发音能力时隐藏播放并说明；离线且无设备 ASR 时默认切换文字模式。"),
+    InterfaceSpec("UI-08", "今日任务", "本关预览", "/learning/sessions/{id}/preview", "在开始前说明本关词数、分页构成和预计用时。", "UI-07 点击开始进入；确认进入 UI-09，取消返回今日首页。", "每页固定 5 词，两页组成 10 词本关；同时展示复习词/新词数量、预计 2–4 分钟和当前作答模式。", "主操作为进入本关；作答时完成前 5 词后进入第二页，次操作为返回，不展示词表答案。", "POST /learning/sessions 创建或恢复 session；结果必须幂等，page_size 固定为 5。", "离线时使用缓存队列创建本地 session；队列不足 10 词时提示联网补充，不得生成非 5 词页。"),
+    InterfaceSpec("UI-09", "闯关作答", "待作答", "answer.idle", "显示英文词并等待学生开始语音或文字回答。", "UI-08 或上一词反馈进入；开始录音进入 UI-10，切换文字后进入 UI-12，点击不会进入 UI-17。", "英文单词、音标、发音按钮、页码与页内进度（每页 5 词）、麦克风按钮、文字输入切换和不会按钮。", "主操作为按住或点击录音；第 5 词完成后切换到第二页，第 10 词完成后进入 UI-18；防止快速重复创建录音。", "读取当前 LearningItem 与 page_index；播放 SpeechSynthesis；不在此状态写入评分。", "无发音能力时隐藏播放并说明；离线且无设备 ASR 时默认切换离线文字；不得跨页遗失已完成结果。"),
     InterfaceSpec("UI-10", "闯关作答", "录音中", "answer.recording", "采集 1–5 秒中文回答并提供明确的进行中反馈。", "UI-09 开始录音进入；停止后进入 UI-11，取消返回 UI-09。", "录音计时、波形或呼吸动画、停止和取消。", "达到 5 秒自动停止；页面切后台时安全停止；禁止同时播放单词发音。", "MediaRecorder 或设备侧 SpeechRecognition；生成一次性 audio_attempt_id。", "权限被撤销、无声音、输入设备丢失时停止并提示切换文字；原始录音不持久化。"),
     InterfaceSpec("UI-11", "闯关作答", "语音转写中", "answer.transcribing", "把设备侧或云端语音结果转换为可确认中文文本。", "UI-10 停止录音进入；成功进入 UI-12，取消或失败返回 UI-09/文字输入。", "识别进度、当前 Provider 类型和取消按钮。", "只允许一次自动重试；用户取消后不得继续写入迟到结果。", "设备侧 ASR 或 POST /speech/transcriptions；请求带 audio_attempt_id。", "超时、低置信度、网络中断和格式不支持分别处理；失败后切换文字输入，不无限重试。"),
     InterfaceSpec("UI-12", "闯关作答", "转写确认", "answer.confirming", "让学生确认或修改识别文本，避免 STT 错误影响评分。", "UI-11 成功或 UI-09 选择文字输入进入；确认后进入 UI-13，取消返回 UI-09。", "英文词、转写文本编辑框、剩余字数、确认评测按钮。", "最多 50 个汉字；编辑后点击确认；空文本禁止提交。", "POST /evaluations 或先创建离线 AnswerAttempt；携带 event_id、rubric_version 和确认文本。", "离线时只运行本地规则；输入过长、纯标点和重复提交显示明确反馈。"),
@@ -83,7 +84,7 @@ INTERFACES: tuple[InterfaceSpec, ...] = (
     InterfaceSpec("UI-15", "闯关作答", "部分正确反馈", "feedback.partial", "指出已命中和缺失的含义，避免简单判错。", "UI-13 返回 Partial 进入；继续进入下一词或 UI-18。", "Partial 标识、命中概念、缺失概念、标准义和简短反馈。", "主操作为继续；可展开完整例句，不允许学生直接修改已确认答案。", "AnswerAttempt.grade=partial；服务端映射 FSRS Hard。", "AI 反馈缺失或超长时使用服务端模板；不能只依靠黄色表达状态。"),
     InterfaceSpec("UI-16", "闯关作答", "错误反馈", "feedback.wrong", "明确错误原因并立即给出正确目标义项。", "UI-13 返回 Wrong 进入；继续进入下一词或 UI-18。", "Wrong 标识、学生回答、冲突或错误点、标准义和例句。", "主操作为继续；允许播放发音，不提供立即重答以防破坏首次评测。", "AnswerAttempt.grade=wrong；服务端映射 FSRS Again。", "评分待复核时不得提前显示 Wrong；不能只依靠红色表达状态。"),
     InterfaceSpec("UI-17", "闯关作答", "不会/查看答案", "feedback.revealed", "允许学生主动承认不会，降低猜测和挫败感。", "UI-09 点击不会进入；继续进入下一词或 UI-18。", "标准义、音标、例句和“已加入复习”提示。", "点击不会前可二次确认但不弹复杂 Modal；确认后不可撤销当前尝试。", "创建 AnswerAttempt，source=revealed、grade=wrong；映射 FSRS Again。", "离线事件必须立即落 IndexedDB；重复点击只生成一个 event_id。"),
-    InterfaceSpec("UI-18", "结算", "本关结算", "/learning/sessions/{id}/result", "汇总 10 个词的表现并给出明确下一步。", "本关最后一词后进入；返回今日首页或继续下一关。", "Correct/Partial/Wrong 数量、用时、XP、待评测数量和错词提示。", "只有一个推荐主操作；仍有任务时为继续下一关，否则为休息一下。", "GET /learning/sessions/{id}；合并本地待同步结果。", "存在待评测时结果标为暂定；同步失败不丢失本关结算。"),
+    InterfaceSpec("UI-18", "结算", "本关结算", "/learning/sessions/{id}/result", "汇总两页共 10 词的表现，并分别反馈新学与复习结果。", "第二页最后一词后进入；返回今日首页或继续下一关。", "新学和复习各自显示完成数、遗忘数、遗忘率；Wrong 与 Revealed 计入遗忘，Partial 不计入；保留用时、XP、待评测和错词提示。", "主操作唯一；按“遗忘数 ÷ 对应完成数”实时计算新学/复习遗忘率，分母为 0 时显示 0%。", "GET /learning/sessions/{id}；合并本地待同步结果并依据 attempt.source 分组。", "存在待评测时结果标为暂定；不得把 Partial 计为遗忘，同步失败不丢失本关结算。"),
     InterfaceSpec("UI-19", "结算", "今日任务完成", "/today/completed", "确认完成每日目标并引导查看长期进度。", "今日最后一关完成进入；可去进度或返回今日首页。", "今日总词数、掌握变化、连续天数和简洁完成反馈。", "主操作为查看进度；不诱导无限追加新词。", "GET /progress/summary 与今日汇总。", "仍有待同步或待评测时显示数量；跨时区完成以用户时区计算。"),
     InterfaceSpec("UI-20", "词库", "词库首页", "/vocabulary", "查看和管理当前启用的系统词单与自定义词单。", "底部导航进入；进入系统或自定义词单详情。", "当前启用、系统推荐、自定义词单和搜索入口。", "主操作为选择词单；新建自定义词单作为次级操作。", "GET /word-lists；显示本地缓存和服务端版本。", "首次无自定义词单显示创建引导；离线时只允许浏览缓存，编辑进入本地草稿。"),
     InterfaceSpec("UI-21", "词库", "系统词单详情", "/vocabulary/system/{id}", "展示系统词单范围、进度并允许启用或停用。", "UI-20 进入；启用后返回词库或今日首页。", "词单名称、年级范围、词数、已掌握数、版本和单词列表。", "启用/停用为主操作；停用不删除历史 UserWordState。", "GET /word-lists/{id}/items，PATCH /word-lists/{id}/subscription。", "词单版本更新显示新增数量；离线不允许改变订阅状态但可浏览缓存。"),
@@ -92,12 +93,12 @@ INTERFACES: tuple[InterfaceSpec, ...] = (
     InterfaceSpec("UI-24", "词库", "新增/编辑自定义单词", "/vocabulary/custom/{id}/word/edit", "录入英文词、目标中文义项并生成评分规则草案。", "UI-22 新增或 UI-26 编辑进入；生成草案后进入 UI-25。", "英文拼写、词性、目标中文义项、可选例句和生成草案按钮。", "英文和目标义项必填；AI 不可用时允许人工继续填写规则。", "POST/PATCH /word-lists/{id}/items；POST /vocabulary/rubric-drafts。", "拼写重复时建议复用已有 Word；AI 失败不创建已审核规则；输入长度和字符集严格限制。"),
     InterfaceSpec("UI-25", "词库", "AI 评分规则审核", "/vocabulary/custom/{id}/word/{wordId}/rubric", "让用户明确确认 AI 生成的目标义项与本地评分规则。", "UI-24 生成成功进入；确认后返回 UI-22 或 UI-26。", "标准义、同义表达、required concepts、conflict concepts、例句和草案标识。", "支持逐项编辑、保存为草稿或确认；确认前保持 review_status=draft。", "GET/PATCH /vocabulary/rubric-drafts/{id}，POST /vocabulary/rubric-drafts/{id}/approve。", "AI 内容可能错误，界面必须显示“请核对”；离线只能编辑本地草稿，不能标记云端已审核。"),
     InterfaceSpec("UI-26", "词库", "单词详情", "/words/{id}", "集中展示词条、目标义项和个人学习状态。", "系统/自定义词单或进度页进入；返回保持原列表位置。", "拼写、音标、发音、词性、目标义项、例句、掌握状态和下次复习。", "可播放发音；自定义词拥有者可编辑，系统词不可直接修改。", "GET /words/{id} 与 GET /progress/words/{id}。", "发音不可用时不报错；同一 Word 的多个 sense_key 必须分开展示。"),
-    InterfaceSpec("UI-27", "学习进度", "进度总览", "/progress", "展示可理解的长期学习趋势，而不是复杂数据仪表盘。", "底部导航或 UI-19 进入；可进入易错词和单词掌握详情。", "累计学习、已掌握、待复习、连续天数、近 7 天完成情况和易错词入口。", "时间范围首版固定为近 7 天；主操作为复习易错词。", "GET /progress/summary。", "没有历史时显示开始第一关；待同步数据用暂定标记，不伪装成服务端最终值。"),
+    InterfaceSpec("UI-27", "学习进度", "进度总览", "/progress", "展示可理解的长期学习趋势，并在 DEMO 中以稳定 Mock 数据验证结果表达。", "底部导航或 UI-19 进入；可进入易错词和单词掌握详情。", "累计 Mock 示例：复习完成 236、复习遗忘 10、复习遗忘率 4%；新学完成 40、新学遗忘 0、新学遗忘率 0%；今日识记 50，当前进度 13%。", "主操作为复习易错词；DEMO 固定此组示例用于视觉和无障碍验收，产品数据则由统计口径实时计算。", "GET /progress/summary；DEMO 使用本地 Mock summary。", "待同步数据用暂定标记；复习 10 ÷ 236 四舍五入显示 4%，不得用错误分母或伪装成服务端最终值。"),
     InterfaceSpec("UI-28", "学习进度", "易错词列表", "/progress/mistakes", "按需要程度集中展示近期 Wrong 和高频 Partial 单词。", "UI-27 进入；可开始错词复习或进入 UI-29。", "单词、目标义项、最近错误、错误次数和下次复习时间。", "主操作为开始错词复习；支持按最近错误或错误次数排序。", "GET /progress/mistakes，POST /learning/sessions?source=mistakes。", "列表为空显示正向反馈；离线只使用已缓存错词且说明数据时间。"),
     InterfaceSpec("UI-29", "学习进度", "单词掌握详情", "/progress/words/{id}", "解释某个目标义项为何被安排在当前复习时间。", "UI-26、UI-27 或 UI-28 进入；返回原列表。", "当前掌握状态、最近作答、Correct/Partial/Wrong 历史、规则版本和下次复习。", "可播放发音和查看每次反馈；不允许手工篡改 FSRS 状态。", "GET /progress/words/{id}。", "历史很多时分页；规则版本变化需标记旧评分使用的版本。"),
     InterfaceSpec("UI-30", "个人设置", "个人设置首页", "/me", "集中进入学习、设备、账号和隐私设置。", "底部导航进入；进入 UI-31 至 UI-34。", "脱敏手机号、年级、每日目标、当前语音模式和四个设置入口。", "只做导航；退出登录放在账号与安全，不放首页主区域。", "GET /profile 和本地 capability snapshot。", "离线时允许查看和修改可本地暂存的学习设置；账号操作要求联网。"),
     InterfaceSpec("UI-31", "个人设置", "学习设置", "/me/learning", "修改年级范围和每日目标。", "UI-30 进入；保存后返回 UI-30。", "年级范围、每日 10/20/30 词和修改生效说明。", "保存为唯一主操作；更改不重写正在进行的 session。", "PATCH /profile。", "离线修改保存为待同步设置事件；发生冲突时展示服务端值与本地值。"),
-    InterfaceSpec("UI-32", "个人设置", "语音与设备能力", "/me/device", "查看当前语音链路并重新检测能力。", "UI-30 或能力异常提示进入；返回 UI-30。", "麦克风权限、设备侧 ASR、中文语言包、云端 STT、文字离线和最近检测时间。", "重新检测、打开系统设置帮助、支持时下载语言包。", "浏览器能力 API；GET /health/providers 仅检测云端可用性。", "明确区分不支持、未授权、未下载和暂时故障；检测失败不能覆盖上一次有效快照。"),
+    InterfaceSpec("UI-32", "个人设置", "语音与设备能力", "/me/device", "查看当前作答链路，并在 DEMO 中验证三种能力降级。", "UI-30 或能力异常提示进入；返回 UI-30。", "三种 Mock 能力：设备侧离线语音、在线云端语音、离线文字；同时显示麦克风、网络、提供方与最近检测时间。", "DEMO 允许切换并重置三种 Mock 能力；产品化后提供重新检测、系统设置帮助和语言包下载。", "DEMO 使用本地 Mock snapshot；产品化后使用浏览器能力 API 并仅以 GET /health/providers 检测云端可用性。", "三种 Mock 需保持可重现；真实检测明确区分不支持、未授权、未下载和暂时故障，失败不覆盖上一次有效快照。"),
     InterfaceSpec("UI-33", "个人设置", "账号与安全", "/me/account", "管理手机号、设备会话和退出登录。", "UI-30 进入；退出后进入 UI-02。", "脱敏手机号、当前设备、其他会话、修改手机号和退出登录。", "敏感操作二次验证；退出当前设备与退出全部设备分开。", "GET /auth/sessions，POST /auth/logout，手机号变更复用短信验证流程。", "离线禁止敏感写操作；Token 失效时安全清理本地凭证但保留未同步学习事件加密副本。"),
     InterfaceSpec("UI-34", "个人设置", "隐私与数据", "/me/privacy", "说明数据用途并提供本机缓存与账号数据管理入口。", "UI-30 进入；操作完成后停留当前页或退出。", "录音不保存说明、已存数据类型、清除本机缓存、账号数据删除入口和隐私政策。", "清除缓存和删除账号分别二次确认；删除账号要求重新验证手机号。", "DELETE /profile 或提交删除任务；本机缓存清理不调用服务端。", "未同步事件存在时阻止直接清缓存并说明风险；正式上线前由法务确认删除和留存流程。"),
     InterfaceSpec("UI-35", "全局状态", "离线与同步中心", "global.sync", "透明展示本机待同步、失败和待 AI 复核事件。", "全局离线横幅或设置入口进入；同步完成返回原页面。", "网络状态、待同步数量、失败原因、最近同步时间和重试按钮。", "恢复网络自动同步；人工重试不生成新 event_id。", "POST /sync/events，GET /sync/status；IndexedDB 为待同步来源。", "部分失败保留单项状态；鉴权失效先刷新 Token；服务端重复事件返回已有结果。"),
@@ -133,12 +134,13 @@ def set_run_font(run, *, name: str = FONT_LATIN, cjk: str = FONT_CJK,
     r_fonts.set(qn("w:ascii"), name)
     r_fonts.set(qn("w:hAnsi"), name)
     r_fonts.set(qn("w:eastAsia"), cjk)
+    r_fonts.set(qn("w:cs"), name)
     r_fonts.set(qn("w:hint"), "eastAsia")
     lang = r_pr.find(qn("w:lang"))
     if lang is None:
         lang = OxmlElement("w:lang")
         r_pr.append(lang)
-    lang.set(qn("w:val"), "zh-CN")
+    lang.set(qn("w:val"), "en-US")
     lang.set(qn("w:eastAsia"), "zh-CN")
     if size is not None:
         run.font.size = Pt(size)
@@ -164,13 +166,136 @@ def set_style_font(style, *, size: float, color: str = DARK,
     r_fonts.set(qn("w:ascii"), name)
     r_fonts.set(qn("w:hAnsi"), name)
     r_fonts.set(qn("w:eastAsia"), cjk)
+    r_fonts.set(qn("w:cs"), name)
     r_fonts.set(qn("w:hint"), "eastAsia")
     lang = r_pr.find(qn("w:lang"))
     if lang is None:
         lang = OxmlElement("w:lang")
         r_pr.append(lang)
-    lang.set(qn("w:val"), "zh-CN")
+    lang.set(qn("w:val"), "en-US")
     lang.set(qn("w:eastAsia"), "zh-CN")
+
+
+def set_rpr_typography(r_pr, *, name: str = FONT_LATIN,
+                       cjk: str = FONT_CJK) -> None:
+    """Apply deterministic Latin/CJK fonts and language to an OOXML rPr."""
+    r_fonts = r_pr.find(qn("w:rFonts"))
+    if r_fonts is None:
+        r_fonts = OxmlElement("w:rFonts")
+        r_pr.insert(0, r_fonts)
+    for attr in ("asciiTheme", "hAnsiTheme", "eastAsiaTheme", "cstheme"):
+        r_fonts.attrib.pop(qn(f"w:{attr}"), None)
+    r_fonts.set(qn("w:ascii"), name)
+    r_fonts.set(qn("w:hAnsi"), name)
+    r_fonts.set(qn("w:eastAsia"), cjk)
+    r_fonts.set(qn("w:cs"), name)
+    r_fonts.set(qn("w:hint"), "eastAsia")
+
+    lang = r_pr.find(qn("w:lang"))
+    if lang is None:
+        lang = OxmlElement("w:lang")
+        r_pr.append(lang)
+    lang.set(qn("w:val"), "en-US")
+    lang.set(qn("w:eastAsia"), "zh-CN")
+
+
+def enforce_document_typography(doc: Document) -> None:
+    """Patch styles and every document part, including tables and headers."""
+    for style in doc.styles.element.iter(qn("w:style")):
+        r_pr = style.find(qn("w:rPr"))
+        if r_pr is None:
+            r_pr = OxmlElement("w:rPr")
+            style.append(r_pr)
+        set_rpr_typography(r_pr)
+
+    elements = [doc.styles.element, doc.part.numbering_part.element]
+    for part in doc.part.package.parts:
+        element = getattr(part, "element", None)
+        if element is not None:
+            elements.append(element)
+
+    seen: set[int] = set()
+    for element in elements:
+        identity = id(element)
+        if identity in seen:
+            continue
+        seen.add(identity)
+        for r_pr in element.iter(qn("w:rPr")):
+            set_rpr_typography(r_pr)
+        for run in element.iter(qn("w:r")):
+            r_pr = run.find(qn("w:rPr"))
+            if r_pr is None:
+                r_pr = OxmlElement("w:rPr")
+                run.insert(0, r_pr)
+            set_rpr_typography(r_pr)
+
+    settings = doc.settings.element
+    theme_lang = settings.find(qn("w:themeFontLang"))
+    if theme_lang is None:
+        theme_lang = OxmlElement("w:themeFontLang")
+        settings.append(theme_lang)
+    theme_lang.set(qn("w:val"), "en-US")
+    theme_lang.set(qn("w:eastAsia"), "zh-CN")
+
+
+def validate_document_contract(doc: Document) -> None:
+    """Fail the build if content or deterministic typography regresses."""
+    required_text = (
+        "v1.2",
+        "2026-08-01",
+        "前端 DEMO 已验收",
+        "每页固定 5 词",
+        "两页组成 10 词",
+        "设备侧离线语音",
+        "在线云端语音",
+        "离线文字",
+        "Wrong 与 Revealed 计入遗忘",
+        "Partial 不计入",
+        "复习完成 236",
+        "复习遗忘 10",
+        "复习遗忘率 4%",
+        "新学完成 40",
+        "新学遗忘 0",
+        "新学遗忘率 0%",
+        "今日识记 50",
+        "当前进度 13%",
+    )
+    visible_text = "\n".join(
+        node.text or "" for node in doc.element.iter(qn("w:t"))
+    )
+    for value in required_text:
+        if value not in visible_text:
+            fail(f"Required document contract text missing: {value}")
+
+    for style in doc.styles.element.iter(qn("w:style")):
+        r_pr = style.find(qn("w:rPr"))
+        r_fonts = None if r_pr is None else r_pr.find(qn("w:rFonts"))
+        lang = None if r_pr is None else r_pr.find(qn("w:lang"))
+        if r_fonts is None or any(
+            r_fonts.get(qn(f"w:{name}")) != FONT_LATIN
+            for name in ("ascii", "hAnsi", "cs")
+        ) or r_fonts.get(qn("w:eastAsia")) != FONT_CJK:
+            fail("A Word style is missing deterministic CJK/Latin rFonts")
+        if lang is None or lang.get(qn("w:val")) != "en-US" or lang.get(qn("w:eastAsia")) != "zh-CN":
+            fail("A Word style is missing deterministic CJK/Latin language settings")
+
+    elements = [doc.styles.element, doc.part.numbering_part.element]
+    elements.extend(
+        element for part in doc.part.package.parts
+        if (element := getattr(part, "element", None)) is not None
+    )
+    for element in elements:
+        for run in element.iter(qn("w:r")):
+            r_pr = run.find(qn("w:rPr"))
+            r_fonts = None if r_pr is None else r_pr.find(qn("w:rFonts"))
+            lang = None if r_pr is None else r_pr.find(qn("w:lang"))
+            if r_fonts is None or any(
+                r_fonts.get(qn(f"w:{name}")) != FONT_LATIN
+                for name in ("ascii", "hAnsi", "cs")
+            ) or r_fonts.get(qn("w:eastAsia")) != FONT_CJK:
+                fail("A direct run is missing deterministic CJK/Latin rFonts")
+            if lang is None or lang.get(qn("w:val")) != "en-US" or lang.get(qn("w:eastAsia")) != "zh-CN":
+                fail("A direct run is missing deterministic CJK/Latin language settings")
 
 
 def set_cell_shading(cell, fill: str) -> None:
@@ -601,7 +726,7 @@ def build_learning_flow_diagram(path: Path) -> None:
             draw.polygon(((x2, y + h // 2), (x2 - 16, y + h // 2 - 10), (x2 - 16, y + h // 2 + 10)), fill="#32B67A")
         x += w + gap
     draw.rounded_rectangle((65, 470, 1535, 555), radius=18, fill="#12362D")
-    draw_centered(draw, (85, 480, 1515, 545), "离线降级：无设备侧 ASR 时切换文字输入；低置信答案等待联网复核", step_font, "#EFFFF7")
+    draw_centered(draw, (85, 480, 1515, 545), "分页规则：每页固定 5 词，两页组成 10 词本关；能力降级保留离线文字", step_font, "#EFFFF7")
     image.save(path)
 
 
@@ -620,12 +745,12 @@ def add_cover(doc: Document) -> None:
     subtitle.alignment = WD_ALIGN_PARAGRAPH.CENTER
     subtitle.add_run("产品、系统与完整界面设计规格")
 
-    add_callout(doc, "设计结论", "面向中小学生的 React PWA；以英译汉语音作答为主，本地规则优先、AI 疑难评测、FSRS 自动复习。", fill=BRAND_LIGHT, accent=BRAND)
+    add_callout(doc, "设计结论", "面向中小学生的 React PWA；每页固定 5 词，两页组成 10 词本关；本地规则优先、AI 疑难评测、FSRS 自动复习。", fill=BRAND_LIGHT, accent=BRAND)
 
     rows = (
-        ("文档版本", "v1.1"),
-        ("日期", "2026-07-31"),
-        ("状态", "设计已确认，等待 Word 版复核"),
+        ("文档版本", "v1.2"),
+        ("日期", "2026-08-01"),
+        ("状态", "前端 DEMO 已验收"),
         ("范围", "全栈 MVP + 37 个界面/关键状态"),
         ("交付形态", "React PWA + FastAPI + MariaDB + Redis + Docker Compose"),
     )
@@ -648,7 +773,7 @@ def add_cover(doc: Document) -> None:
     p = doc.add_paragraph()
     p.paragraph_format.space_before = Pt(60)
     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    r = p.add_run("内部设计文档 · 可直接进入实施计划评审")
+    r = p.add_run("内部设计文档 · 前端 DEMO 验收基线")
     set_run_font(r, size=9.5, color=MID_GRAY, italic=True)
     p.add_run().add_break(WD_BREAK.PAGE)
 
@@ -675,12 +800,13 @@ def add_product_sections(doc: Document, bullet_num: int, decimal_num: int,
                          nav_image: Path, flow_image: Path) -> None:
     doc.add_heading("1. 产品决策与范围", level=1)
     doc.add_heading("1.1 决策摘要", level=2)
-    doc.add_paragraph("Word Quest 面向中小学生个人使用。首版采用 React PWA、FastAPI 模块化单体、MariaDB、Redis 和 Docker Compose，提供手机号登录、云同步、系统词库、自定义词单、每日任务、语音或文字作答、混合 AI 评分、FSRS 复习调度和学习进度。")
+    doc.add_paragraph("Word Quest 面向中小学生个人使用。前端 DEMO 已完成 37 个界面/关键状态验收，固定每页 5 词、两页 10 词一关，并使用可重现 Mock 验证设备能力、学习反馈与累计进度。产品化架构仍采用 React PWA、FastAPI 模块化单体、MariaDB、Redis 和 Docker Compose。")
     add_callout(doc, "核心闭环", "看英文 → 说中文词义 → 确认转写 → 本地规则/AI 评分 → Correct/Partial/Wrong → FSRS 更新 → 错词短时回流。")
 
     doc.add_heading("1.2 MVP 目标", level=2)
     goals = (
-        "每关 10 个词，学生在 2–4 分钟内完成。",
+        "每页固定 5 词，两页组成 10 词本关，学生在 2–4 分钟内完成。",
+        "前端 DEMO 以可重现 Mock 展示设备侧离线语音、在线云端语音和离线文字三种能力。",
         "大多数答案由本地评分规则完成；AI 触发率目标不超过 15.00%。",
         "当天词包、评分规则和操作事件可缓存到本机。",
         "提供 500 个自有释义的中小学核心种子词汇，并支持自定义词单。",
@@ -711,15 +837,16 @@ def add_product_sections(doc: Document, bullet_num: int, decimal_num: int,
     cap.alignment = WD_ALIGN_PARAGRAPH.CENTER
 
     doc.add_heading("2.2 每日学习流程", level=2)
+    flow_num = add_numbering_definition(doc, fmt="decimal", text="%1.", left=540, hanging=270)
     steps = (
         "登录后读取今日任务：到期复习词优先，新词补足每日目标。",
-        "每 10 个词组成一关，学生看英文并说出中文词义。",
+        "每页固定 5 词，前后两页组成 10 词本关，学生看英文并说出中文词义。",
         "学生确认转写文本，本地规则优先评分，疑难答案再调用 AI。",
         "Correct、Partial、Wrong 分别映射 FSRS Good、Hard、Again。",
-        "本关错词在后续关卡短时回流；关卡结束展示结算。",
+        "第二页完成后进入结算；新学与复习分别显示完成数、遗忘数和遗忘率，Wrong/Revealed 计遗忘，Partial 不计。",
     )
     for step in steps:
-        add_list_item(doc, step, decimal_num)
+        add_list_item(doc, step, flow_num)
     flow_shape = doc.add_picture(str(flow_image), width=Inches(6.5))
     set_picture_alt_text(
         flow_shape,
@@ -792,6 +919,8 @@ def add_visual_section(doc: Document, bullet_num: int) -> None:
         "触控目标不小于 44 x 44 CSS px；状态不能只依赖颜色表达。",
         "录音按钮覆盖空闲、录音、转写、确认四个连续状态。",
         "Correct、Partial、Wrong 反馈动画短于 400ms，并遵循 prefers-reduced-motion。",
+        "闯关进度同时显示“第 1/2 页”与“本页 1–5/5”，任何页不得多于或少于 5 词。",
+        "UI-18 将新学与复习指标分组，完成数、遗忘数和遗忘率都提供可读文字，不只依赖颜色。",
         "返回操作不得丢失已确认答案或已生成的 event_id。",
         "网络、权限和评分等待必须有文字状态，不允许无反馈等待。",
         "全局离线横幅不能遮挡主操作；恢复联网后显示同步数量和结果。",
@@ -818,36 +947,40 @@ def add_architecture_section(doc: Document, bullet_num: int, decimal_num: int) -
         ("Word / MeaningRubric", "拼写、音标、词性、目标义项、同义表达、核心与冲突概念、规则版本。"),
         ("LearningItem", "word + target_sense + rubric_version。"),
         ("UserWordState", "FSRS 状态、到期时间和累计表现。"),
-        ("LearningSession", "一次 10 词闯关和结算信息。"),
+        ("LearningSession", "一次 10 词闯关，固定分为两页、每页 5 词，并保存结算信息。"),
         ("AnswerAttempt", "确认文本、评分、置信度、原因和模型版本。"),
         ("SyncEvent", "event_id、设备、客户端顺序、重试和处理状态。"),
         ("EvaluationCache / AIJob", "答案缓存、疑难评分任务和有限重试状态。"),
     ), (2700, 6660), font_size=8.8)
 
     doc.add_heading("6.3 每日队列", level=2)
+    queue_num = add_numbering_definition(doc, fmt="decimal", text="%1.", left=540, hanging=270)
     for item in (
         "按 due_at 升序读取到期复习词，逾期词优先。",
         "用今日新词补足用户设置的每日目标。",
-        "每 10 个词组成一关，新词与复习词穿插。",
+        "每 10 个词组成一关，固定分为每页 5 词的两页，新词与复习词穿插。",
         "Wrong 词在后续关卡短时回流。",
         "服务端是 FSRS 状态的权威来源；同一 event_id 只更新一次。",
     ):
-        add_list_item(doc, item, decimal_num)
+        add_list_item(doc, item, queue_num)
 
 
 def add_ai_offline_section(doc: Document, bullet_num: int, decimal_num: int) -> None:
     doc.add_heading("7. 语音、离线与混合 AI 评分", level=1)
     doc.add_heading("7.1 设备能力链", level=2)
+    add_callout(doc, "DEMO 能力基线", "UI-06 与 UI-32 使用三种本地 Mock：设备侧离线语音、在线云端语音、离线文字。切换结果必须可重现，不发起真实语音或云端请求。", fill=BRAND_LIGHT, accent=BRAND)
+    capability_num = add_numbering_definition(doc, fmt="decimal", text="%1.", left=540, hanging=270)
     for item in (
         "浏览器支持设备侧中文语音且语言包可用：使用离线语音转写。",
         "设备侧语音不可用但网络正常：录制 1–5 秒短音频并调用云端 STT。",
         "离线且设备侧语音不可用：切换中文键盘输入。",
         "本地规则可明确判断时立即评分；低置信答案标记待联网复核。",
     ):
-        add_list_item(doc, item, decimal_num)
-    add_callout(doc, "兼容性结论", "学生设备为 Android/iPhone 混合环境。Android Chrome 设备侧语音必须运行时检测；iPhone PWA 不承诺离线语音，首版使用云端 STT 或文字输入降级。", fill=AMBER_LIGHT, accent="7A5A00")
+        add_list_item(doc, item, capability_num)
+    add_callout(doc, "兼容性结论", "DEMO 只证明三种交互路径已验收，不代表所有真机都具备离线语音。产品化时 Android Chrome 必须运行时检测；iPhone PWA 不承诺离线语音，使用云端 STT 或离线文字降级。", fill=AMBER_LIGHT, accent="7A5A00")
 
     doc.add_heading("7.2 混合评分顺序", level=2)
+    scoring_num = add_numbering_definition(doc, fmt="decimal", text="%1.", left=540, hanging=270)
     for item in (
         "规范化确认文本：去标点和语气词、繁简转换，但保留否定表达。",
         "检查标准义、可接受同义表达和 required concepts。",
@@ -855,7 +988,7 @@ def add_ai_offline_section(doc: Document, bullet_num: int, decimal_num: int) -> 
         "本地置信度足够时返回 Correct、Partial 或 Wrong。",
         "仅低置信答案调用 AI Provider，并校验固定 JSON 结构。",
     ):
-        add_list_item(doc, item, decimal_num)
+        add_list_item(doc, item, scoring_num)
     add_table(doc, ("评分", "含义", "FSRS"), (
         ("Correct", "核心义项完整且无冲突", "Good"),
         ("Partial", "相关但缺少本轮要求的核心概念", "Hard"),
@@ -879,6 +1012,7 @@ def add_delivery_section(doc: Document, bullet_num: int, decimal_num: int) -> No
         ("meanings", "sense_key、中文释义、同义表达、核心概念、冲突概念、规则版本、审核状态。"),
         ("list_items", "list_key、word_id、sense_key、年级范围、难度和排序。"),
     ), (2200, 7160))
+    import_num = add_numbering_definition(doc, fmt="decimal", text="%1.", left=540, hanging=270)
     for item in (
         "AI 只生成原创释义、例句和评分规则草案。",
         "人工审核词性、义项、例句、同义表达和冲突概念。",
@@ -886,7 +1020,7 @@ def add_delivery_section(doc: Document, bullet_num: int, decimal_num: int) -> No
         "Importer 使用内容 Hash 幂等导入，更新前生成 Markdown Diff，任意行失败整批回滚。",
         "不复制商业教材、词典释义、例句或音频。",
     ):
-        add_list_item(doc, item, decimal_num)
+        add_list_item(doc, item, import_num)
 
     doc.add_heading("8.2 登录、安全与隐私", level=2)
     for item in (
@@ -925,7 +1059,8 @@ def add_delivery_section(doc: Document, bullet_num: int, decimal_num: int) -> No
         "Unit：文本规范化、评分规则、AI JSON、FSRS、Token 与幂等。",
         "Integration：真实 MariaDB/Redis，SMS/STT/AI 使用 Mock Provider。",
         "Frontend：闯关状态机、录音权限、文字回退、IndexedDB 队列。",
-        "E2E：登录、今日任务、回答、评分、结算和离线同步。",
+        "E2E：登录、今日任务、固定 5 词分页、两页 10 词结算和离线同步。",
+        "Fixture：UI-06/UI-32 三种能力 Mock、UI-18 新学/复习遗忘口径、UI-27 累计 Mock 示例均必须可重现。",
         "真机：至少一台 Android Chrome 与一台 iPhone Safari。",
     ):
         add_list_item(doc, item, bullet_num)
@@ -933,6 +1068,11 @@ def add_delivery_section(doc: Document, bullet_num: int, decimal_num: int) -> No
     doc.add_page_break()
     doc.add_heading("9.3 量化验收", level=2)
     add_table(doc, ("指标", "门槛"), (
+        ("前端 DEMO 界面/关键状态", "37 个全部通过"),
+        ("闯关分页规则", "每页固定 5 词；两页固定 10 词"),
+        ("UI-06/UI-32 能力 Mock", "离线语音/云端语音/离线文字全部通过"),
+        ("UI-18 遗忘口径", "Wrong/Revealed 计入；Partial 不计入"),
+        ("UI-27 累计 Mock", "236/10/4%；40/0/0%；今日 50；进度 13%"),
         ("人工标注中文答案测试集", "≥ 300 条"),
         ("Correct/Partial/Wrong 一致率", "≥ 95.00%"),
         ("错误答案被判为 Correct", "≤ 2.00%"),
@@ -943,10 +1083,12 @@ def add_delivery_section(doc: Document, bullet_num: int, decimal_num: int) -> No
         ("单次 AI 请求", "≤ 200 Tokens"),
         ("100 个离线事件同步重复计数", "0"),
     ), (6660, 2700))
-    add_callout(doc, "验收约束", "所有性能门槛必须记录测试机器、网络与并发条件；手工演示不能替代关键数据一致性测试。", fill=AMBER_LIGHT, accent="7A5A00")
+    add_callout(doc, "验收结论", "前端 DEMO 已完成验收：37 个界面/关键状态、5 词分页、三种能力 Mock 和指定反馈统计均纳入自动化回归。产品化性能门槛仍需记录测试机器、网络与并发条件。", fill=AMBER_LIGHT, accent="7A5A00")
 
-    doc.add_heading("9.4 实施阶段", level=2)
+    doc.add_heading("9.4 后续产品化实施阶段", level=2)
+    phase_num = add_numbering_definition(doc, fmt="decimal", text="%1.", left=540, hanging=270)
     phases = (
+        "已完成：前端 DEMO、37 个界面/关键状态、5 词分页与指定 Mock 回归验收。",
         "工程骨架、容器、迁移与 CI。",
         "Auth、Token、短信 Adapter 和账号数据。",
         "词库模型、Excel 模板、Importer 和 500 词内容流程。",
@@ -958,7 +1100,7 @@ def add_delivery_section(doc: Document, bullet_num: int, decimal_num: int) -> No
         "备份恢复、可观测性、安全检查和部署文档。",
     )
     for item in phases:
-        add_list_item(doc, item, decimal_num)
+        add_list_item(doc, item, phase_num)
 
 
 def add_references(doc: Document, bullet_num: int) -> None:
@@ -971,7 +1113,7 @@ def add_references(doc: Document, bullet_num: int) -> None:
     )
     for item in refs:
         add_list_item(doc, item, bullet_num)
-    add_callout(doc, "文档状态", "本文件已补齐 37 个界面/关键状态。设计复核通过后，下一步才进入实施计划与业务代码开发。")
+    add_callout(doc, "文档状态", "v1.2 已补齐 37 个界面/关键状态，并同步前端 DEMO 验收结果。后续以本文档作为产品化 API、真机语音与数据链路实施基线。")
 
 
 def build_docx(output: Path) -> None:
@@ -1003,6 +1145,8 @@ def build_docx(output: Path) -> None:
         add_ai_offline_section(doc, bullet_num, decimal_num)
         add_delivery_section(doc, bullet_num, decimal_num)
         add_references(doc, bullet_num)
+        enforce_document_typography(doc)
+        validate_document_contract(doc)
         doc.save(output)
 
     if not output.exists() or output.stat().st_size < 100_000:
