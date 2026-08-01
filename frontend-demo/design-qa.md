@@ -23,6 +23,11 @@
   - `/Users/jobs/Documents/CODEX/英文单词/frontend-demo/artifacts/feedback-result-ui18-bottom.png`
   - `/Users/jobs/Documents/CODEX/英文单词/frontend-demo/artifacts/feedback-progress-ui27.png`
   - `/Users/jobs/Documents/CODEX/英文单词/frontend-demo/artifacts/feedback-progress-ui27-bottom.png`
+- Learning-report source: `/var/folders/0_/lr959gyj0854k0qtsjf71str0000gn/T/codex-clipboard-1d296cf8-e6aa-43ad-bb1e-5b17ca4a5f3d.jpg`
+- Learning-report implementation evidence:
+  - `/Users/jobs/Documents/CODEX/英文单词/frontend-demo/artifacts/feedback-report-ui18.jpg`
+  - `/Users/jobs/Documents/CODEX/英文单词/frontend-demo/artifacts/feedback-report-ui18-bottom.jpg`
+  - `/Users/jobs/Documents/CODEX/英文单词/frontend-demo/artifacts/feedback-report-comparison.jpg`
 
 ## Viewport and Density Normalization
 
@@ -35,12 +40,15 @@
 - Primary normalization: the source was proportionally downscaled to 393 x 635, centered on a 393 x 852 neutral panel without cropping; the implementation remained 393 x 852. The two equal panels were placed side-by-side beneath a 40 px evidence label bar, producing a 786 x 892 comparison image.
 - Secondary feedback source pixels: 1280 x 2774. It was used as a content and information-hierarchy reference, not substituted for the primary challenge visual.
 - Secondary implementation screenshots: 393 x 852 each at DPR 1.
+- Learning-report source pixels: 778 x 2560. It was used as the requested statistics-field and information-hierarchy reference.
+- Learning-report implementation screenshots: 393 x 852 CSS px each at DPR 1. The 778 x 2560 source and the two 393 x 852 implementation states were placed into one 911 x 1704 comparison image for a single visual judgment.
 
 ## State
 
 - Primary state: iPhone, UI-09, first page, pre-answer, five words visible, `range` active, score `0 / 10`, review navigator collapsed.
 - Secondary UI-18 state: both the direct review fixture and a real completed ten-word run were checked. The real run used ten `Revealed` outcomes and produced new/review completion `5 / 5`, forgotten `5 / 5`, and forgotten rates `100% / 100%`.
 - Secondary UI-27 state: cumulative local Mock example with review `236 / 10 / 4%`, new learning `40 / 0 / 0%`, today total `50`, and current-round progress `13%`.
+- Learning-report direct-review state: UI-18, ten correct answers, five new words and five review words, no forgotten words, `100%` progress, green/yellow/red distribution `10 / 0 / 0`, and local-rule coach feedback.
 
 ## Required Fidelity Surfaces
 
@@ -74,12 +82,14 @@
 
 - UI-09 states the ten-word/two-page model, shows exactly the source's first five words, and labels all mocked capabilities as local Mock behavior.
 - UI-18 explicitly states that Wrong and `不会` count as forgotten while Partial does not. Unit coverage also verifies that `revealed` counts and `partial` does not.
+- The expanded UI-18 learning report exposes all 24 approved fields: identity/session metadata, vocabulary/course/round context, new/review counts and forgotten rates, today's recognized total, mastery distribution, and coach comment. Account, lesson-hour, and report values are explicitly labeled local Mock data.
 - UI-27 reproduces the secondary reference metrics exactly and labels them as a local Mock cumulative example rather than real-time statistics.
 
 ## Full-view and Focused Evidence
 
 - Full view: `artifacts/comparison-challenge.png` was opened and inspected as a single combined image after equal-panel normalization. It verifies composition, hierarchy, five-word density, deep-green palette, action affordances, and intentional removal of legacy chrome.
 - Focused regions: no additional crop was required for the primary comparison because both normalized 393 x 852 panels and all five word labels/actions were readable at original display size. The more text-dense feedback states were instead inspected with dedicated top/bottom 393 x 852 screenshots for UI-18 and UI-27, which provide clearer focused evidence than a crop of the primary challenge screen.
+- Learning report: `artifacts/feedback-report-comparison.jpg` was opened and inspected as one combined source/implementation image. The dedicated top and bottom 393 x 852 captures verify the header and identity fields, course/round data, new/review feedback, mastery distribution, coach comment, and final CTA. The translucent input indicator rests on the bottom-right safe-area edge and does not cover a metric or label.
 
 ## Secondary Feedback Evidence
 
@@ -88,20 +98,21 @@
 - The mixed-result browser test covers one Partial, one Wrong, and one Revealed on the new-learning page and expects `5 completed / 2 forgotten / 40%`; the unit metric test separately proves Partial is excluded while Revealed is included.
 - UI-27 top and bottom captures show all requested reference values: `236`, `10`, `4%`, `40`, `0`, `0%`, `50`, and `13%`.
 - UI-18 scroll range was 168 CSS px and UI-27 scroll range was 302 CSS px; both reached their final controls and metrics.
+- The expanded learning-report UI-18 scroll range was 1102 CSS px. The final mastery block, coach comment, and completion action were reachable without horizontal overflow.
 
 ## Interaction and Console Evidence
 
 - In-app Browser interactions checked: Mock phone login and fixed-code validation, bottom navigation, complete two-page/ten-word challenge, result settlement, custom word creation (`harbor` / `港口`), offline retry to an empty queue, review navigator, UI-18 scrolling, and UI-27 scrolling.
 - Console check after the interaction run: zero app warnings and zero app errors.
-- No site was deployed.
+- Learning-report interactions checked: direct-review UI-18 entry, full vertical scroll, completion to UI-19, and return to the review directory. Console check after the final pass: zero app warnings and zero app errors.
 
 ## Final Verification
 
 - Mobile runtime integrity: 28 protected files passed.
-- Unit tests: 6 files, 66 tests passed.
-- E2E: 42 tests passed on isolated test port 4182; Playwright `.last-run.json` reported `status: passed` and an empty `failedTests` list.
+- Unit tests: 7 files, 73 tests passed.
+- E2E: 45 tests passed in isolated groups against the dedicated test server on port 4174.
 - TypeScript: `npx tsc --noEmit` exited 0.
-- Production build: 516 modules transformed and Sites output prepared. Vite reported the existing 561.92 kB minified chunk-size advisory; it is a non-blocking performance follow-up, not a functional or visual failure.
+- Production build: 518 modules transformed and Sites output prepared. Vite reported the existing 567.41 kB minified chunk-size advisory; it is a non-blocking performance follow-up, not a functional or visual failure.
 - Sites packaging tests: 4 passed, 0 failed.
 - Git whitespace check: `git diff --check` exited 0.
 - Excel rebuild: 4 sheets, 4 tables, 5/5/5 linked sample rows, 6 validations, 0 formula errors, and 4 readable rendered previews.
@@ -140,5 +151,14 @@
 ## Follow-up Polish
 
 - The accepted P3 differences are intentional and require no implementation change before handoff.
+
+## Learning-report comparison - passed
+
+- Fonts and typography: the compact system sans-serif remains readable at 393 px, including small labels, percentages, metadata values, and the coach comment.
+- Spacing and layout rhythm: card groups have consistent 16 px outer rhythm, 10-12 px internal spacing, and no clipped field labels or values.
+- Colors and visual tokens: deep green, white, mint, and orange continue the existing Word Quest language while preserving the reference's green/yellow/red mastery semantics.
+- Image quality and asset fidelity: the iPhone frame, status bar, home indicator, and established icon library remain crisp at DPR 1. The source brand and palace illustration were intentionally not copied because this is a Word Quest product screen, not a source-brand clone.
+- Copy and content: the approved formulas and all 24 fields are visible; mock-only values and local-rule evaluation are clearly disclosed.
+- Severity result: no actionable P0, P1, or P2 findings.
 
 final result: passed
