@@ -156,6 +156,17 @@ for (const device of DEVICES) {
 
     await openUi(page, 'UI-18');
     await expectNoHorizontalOverflow(page);
+    await expect(page.getByRole('region', { name: '学习概况' })).toBeVisible();
+    await expect(page.getByRole('region', { name: '本轮掌握分布' })).toBeVisible();
+    const reportGeometry = await page.locator('.learning-report-panel').evaluate((element) => ({
+      display: getComputedStyle(element).display,
+      width: Math.round(element.getBoundingClientRect().width),
+      scrollWidth: element.scrollWidth,
+      clientWidth: element.clientWidth,
+    }));
+    expect(reportGeometry.display).toBe('grid');
+    expect(reportGeometry.scrollWidth).toBe(reportGeometry.clientWidth);
+    expect(reportGeometry.width).toBeLessThanOrEqual(device.width - 32);
     const feedbackColumns = await page.locator('.learning-feedback-panel .feedback-cohort-card').evaluateAll((cards) =>
       cards.map((card) => Math.round(card.getBoundingClientRect().top)),
     );
@@ -264,6 +275,18 @@ for (const device of DEVICES) {
     await expectNoHorizontalOverflow(page);
   });
 }
+
+test('learning report labels remain readable and do not rely on color alone', async ({ page }) => {
+  await page.goto('/?review=1');
+  await openUi(page, 'UI-18');
+  await expect(page.getByText('绿色词汇')).toBeVisible();
+  await expect(page.getByText('黄色词汇')).toBeVisible();
+  await expect(page.getByText('红色词汇')).toBeVisible();
+  const sizes = await page.locator('.report-meta-grid dt, .mastery-list span, .coach-comment small')
+    .evaluateAll((elements) => elements.map((element) => Number.parseFloat(getComputedStyle(element).fontSize)));
+  expect(sizes.length).toBeGreaterThan(0);
+  for (const size of sizes) expect(size).toBeGreaterThanOrEqual(11);
+});
 
 test('reference tokens are inherited and visibly drive challenge result states', async ({ page }) => {
   await page.goto('/?review=1');

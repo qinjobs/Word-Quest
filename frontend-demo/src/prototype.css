@@ -1480,6 +1480,118 @@ h2 {
   color: #b84e25;
 }
 
+.learning-report-panel,
+.mastery-report-panel {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: #fff;
+  text-align: left;
+}
+
+.report-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0;
+  border-top: 1px solid #e3eee8;
+}
+
+.report-meta-grid > div {
+  min-width: 0;
+  padding: 10px 8px;
+  border-bottom: 1px solid #e3eee8;
+}
+
+.report-meta-grid > div:nth-child(odd):not(.report-wide) {
+  border-right: 1px solid #e3eee8;
+}
+
+.report-meta-grid .report-wide {
+  grid-column: 1 / -1;
+}
+
+.report-meta-grid dt,
+.mastery-list span,
+.coach-comment small,
+.report-today-total small {
+  color: #45665d;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.report-meta-grid dd {
+  overflow-wrap: anywhere;
+  margin: 4px 0 0;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.report-today-total {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--green-900);
+}
+
+.report-today-total small {
+  color: #b8ddc6;
+}
+
+.report-today-total strong {
+  color: var(--green-500);
+  font-size: 22px;
+}
+
+.mastery-list {
+  display: grid;
+  border-top: 1px solid #e3eee8;
+}
+
+.mastery-list > div {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px;
+  border-bottom: 1px solid #e3eee8;
+}
+
+.mastery-list strong {
+  font-size: 18px;
+}
+
+.mastery-list .is-green strong {
+  color: var(--green-700);
+}
+
+.mastery-list .is-yellow strong {
+  color: #9b6a00;
+}
+
+.mastery-list .is-red strong {
+  color: #b84e25;
+}
+
+.coach-comment {
+  padding: 12px;
+  border-radius: 13px;
+  background: #eef7f2;
+}
+
+.coach-comment p {
+  margin: 5px 0 0;
+  color: var(--green-900);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.55;
+}
+
 .cumulative-summary > div {
   display: flex;
   min-width: 0;
