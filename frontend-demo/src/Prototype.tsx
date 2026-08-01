@@ -79,9 +79,9 @@ import {
 } from './demo/reducer';
 import { SPEECH_CAPABILITY_COPY } from './demo/speechCapabilities';
 import {
-  calculateLearningFeedbackMetrics,
   type LearningFeedbackMetrics,
 } from './demo/feedbackMetrics';
+import { calculateLearningReportMetrics } from './demo/learningReport';
 import { scoreAnswer } from './demo/scoring';
 import { clearDemoState, loadDemoState, saveDemoState } from './demo/storage';
 import type { Grade, UiId } from './demo/types';
@@ -98,6 +98,19 @@ const ScreenHelpContext = createContext<() => void>(() => undefined);
 const REVIEW_CHALLENGE_STATE = createInitialState();
 const NEW_LEARNING_WORD_IDS = CHALLENGE_WORDS.slice(0, 5).map((word) => word.id);
 const REVIEW_WORD_IDS = CHALLENGE_WORDS.slice(5, 10).map((word) => word.id);
+const LEARNING_REPORT_DEMO = {
+  date: '2026-08-01',
+  studentName: '学习者',
+  sessionWindow: '19:00–19:12',
+  studyDuration: '12 分钟',
+  purchasedHours: '30 小时',
+  remainingHours: '29.8 小时',
+  vocabularyName: '中小学核心种子词汇',
+  courseName: 'Word Quest 核心词汇闯关',
+  roundLabel: '第 1 轮',
+  libraryTotal: 500,
+  roundTotal: 10,
+} as const;
 
 function moveRadioSelection<T extends string | number>(
   event: ReactKeyboardEvent<HTMLButtonElement>,
@@ -548,29 +561,78 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, revi
     const completed = counts.correct + counts.partial + counts.wrong + counts.revealed;
     const correctOrPartial = counts.correct + counts.partial;
     const needsReview = counts.wrong + counts.revealed;
-    const learningFeedback = reviewFixture
-      ? {
-          newWords: { learned: 5, forgotten: 0, forgottenRate: 0 },
-          reviewWords: { learned: 5, forgotten: 0, forgottenRate: 0 },
-        }
-      : {
-          newWords: calculateLearningFeedbackMetrics(state.results, NEW_LEARNING_WORD_IDS),
-          reviewWords: calculateLearningFeedbackMetrics(state.results, REVIEW_WORD_IDS),
-        };
+    const reportResults = reviewFixture
+      ? Object.fromEntries(CHALLENGE_WORDS.slice(0, 10).map((word) => [word.id, {
+          grade: 'correct' as const,
+          confidence: 1,
+          matched: [],
+          missing: [],
+          feedback: '评审样例',
+        }]))
+      : state.results;
+    const reportMetrics = calculateLearningReportMetrics(
+      reportResults,
+      NEW_LEARNING_WORD_IDS,
+      REVIEW_WORD_IDS,
+      LEARNING_REPORT_DEMO.roundTotal,
+    );
     return (
       <section className="standard-screen result-screen">
         <AppHeader uiId={uiId} title="本关结算" />
         <div className="success-orbit"><CheckIcon /></div><p className="eyebrow">LEVEL 1 COMPLETE</p><h1>本关完成</h1><p>{reviewFixture ? '评审样例：以下统计用于直接检查结算布局。' : '两页共 10 词已全部作答，结果来自本机演示状态。'}</p>
         <div className="result-score"><div><strong>{completed} / 10</strong><small>已完成</small></div><div><strong data-testid="result-core-hit">{counts.correct}</strong><small>核心词义命中</small></div><div><strong>80</strong><small>XP</small></div></div>
         <div className="result-list"><span><CheckCircledIcon />正确 + 部分正确 <strong data-testid="result-correct-partial">{correctOrPartial}</strong></span><span><InfoCircledIcon />Partial / Wrong / Revealed <strong data-testid="result-grade-breakdown">{counts.partial} / {counts.wrong} / {counts.revealed}</strong></span><span><BookmarkIcon />加入复习 <strong data-testid="result-review">{needsReview}</strong></span></div>
+        <section className="learning-report-panel" aria-labelledby="learning-report-title">
+          <div className="learning-feedback-heading">
+            <span><ClockIcon /></span>
+            <div>
+              <h2 id="learning-report-title">学习概况</h2>
+              <p>本地 Mock 演示数据 · 不连接账号、课时或后端报表</p>
+            </div>
+          </div>
+          <dl className="report-meta-grid">
+            <div><dt>日期</dt><dd data-testid="report-date">{LEARNING_REPORT_DEMO.date}</dd></div>
+            <div><dt>姓名</dt><dd data-testid="report-student-name">{LEARNING_REPORT_DEMO.studentName}</dd></div>
+            <div><dt>年级/学段</dt><dd data-testid="report-grade-band">{state.gradeBand ?? '未设置'}</dd></div>
+            <div><dt>学习时段</dt><dd data-testid="report-session-window">{LEARNING_REPORT_DEMO.sessionWindow}</dd></div>
+            <div><dt>本次学习时长</dt><dd data-testid="report-study-duration">{LEARNING_REPORT_DEMO.studyDuration}</dd></div>
+            <div><dt>已购课时</dt><dd data-testid="report-purchased-hours">{LEARNING_REPORT_DEMO.purchasedHours}</dd></div>
+            <div><dt>剩余课时</dt><dd data-testid="report-remaining-hours">{LEARNING_REPORT_DEMO.remainingHours}</dd></div>
+            <div className="report-wide"><dt>所学词库</dt><dd data-testid="report-vocabulary-name">{LEARNING_REPORT_DEMO.vocabularyName}</dd></div>
+            <div className="report-wide"><dt>课程名称</dt><dd data-testid="report-course-name">{LEARNING_REPORT_DEMO.courseName}</dd></div>
+            <div><dt>当前轮次</dt><dd data-testid="report-round-label">{LEARNING_REPORT_DEMO.roundLabel}</dd></div>
+            <div><dt>词库总数</dt><dd data-testid="report-library-total">{LEARNING_REPORT_DEMO.libraryTotal}</dd></div>
+            <div><dt>本轮总数</dt><dd data-testid="report-round-total">{LEARNING_REPORT_DEMO.roundTotal}</dd></div>
+            <div><dt>学习进度</dt><dd data-testid="report-round-progress">{reportMetrics.roundProgress}%</dd></div>
+          </dl>
+        </section>
         <section className="learning-feedback-panel" aria-labelledby="learning-feedback-title">
           <div className="learning-feedback-heading">
             <span><BarChartIcon /></span>
             <div><h2 id="learning-feedback-title">新学与复习反馈</h2><p>Wrong / 不会计入遗忘，Partial 不计入。</p></div>
           </div>
+          <div className="report-today-total">
+            <small>今日识记词汇</small>
+            <strong data-testid="report-today-recognized">{reportMetrics.todayRecognized}</strong>
+          </div>
           <div className="feedback-cohort-grid">
-            <FeedbackCohortCard kind="新学" metrics={learningFeedback.newWords} testIdPrefix="feedback-new" icon={<ReaderIcon />} learnedLabel="新学已完成词数" />
-            <FeedbackCohortCard kind="复习" metrics={learningFeedback.reviewWords} testIdPrefix="feedback-review" icon={<ReloadIcon />} learnedLabel="复习已完成词数" />
+            <FeedbackCohortCard kind="新学" metrics={reportMetrics.newWords} testIdPrefix="feedback-new" icon={<ReaderIcon />} learnedLabel="新学已完成词数" />
+            <FeedbackCohortCard kind="复习" metrics={reportMetrics.reviewWords} testIdPrefix="feedback-review" icon={<ReloadIcon />} learnedLabel="复习已完成词数" />
+          </div>
+        </section>
+        <section className="mastery-report-panel" aria-labelledby="mastery-report-title">
+          <div className="learning-feedback-heading">
+            <span><CheckCircledIcon /></span>
+            <div><h2 id="mastery-report-title">本轮掌握分布</h2><p>绿色已掌握 · 黄色部分掌握 · 红色需复习</p></div>
+          </div>
+          <div className="mastery-list">
+            <div className="is-green"><span>绿色词汇</span><strong data-testid="report-mastery-green">{reportMetrics.mastery.green}</strong></div>
+            <div className="is-yellow"><span>黄色词汇</span><strong data-testid="report-mastery-yellow">{reportMetrics.mastery.yellow}</strong></div>
+            <div className="is-red"><span>红色词汇</span><strong data-testid="report-mastery-red">{reportMetrics.mastery.red}</strong></div>
+          </div>
+          <div className="coach-comment">
+            <small>教练评语 · 本地规则</small>
+            <p data-testid="report-coach-comment">{reportMetrics.coachComment}</p>
           </div>
         </section>
         <PrimaryButton onClick={() => routeWithinChallenge('UI-19')}>完成并返回今日</PrimaryButton>

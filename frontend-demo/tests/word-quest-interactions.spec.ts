@@ -322,6 +322,25 @@ test('review feedback fixtures override business feedback without mutating resul
   await expect(page.getByTestId('feedback-review-learned')).toHaveText('5');
   await expect(page.getByTestId('feedback-review-forgotten')).toHaveText('0');
   await expect(page.getByTestId('feedback-review-forgotten-rate')).toHaveText('0%');
+  await expect(page.getByTestId('report-date')).toHaveText('2026-08-01');
+  await expect(page.getByTestId('report-student-name')).toHaveText('学习者');
+  await expect(page.getByTestId('report-grade-band')).toHaveText('初中');
+  await expect(page.getByTestId('report-session-window')).toHaveText('19:00–19:12');
+  await expect(page.getByTestId('report-study-duration')).toHaveText('12 分钟');
+  await expect(page.getByTestId('report-purchased-hours')).toHaveText('30 小时');
+  await expect(page.getByTestId('report-remaining-hours')).toHaveText('29.8 小时');
+  await expect(page.getByTestId('report-vocabulary-name')).toHaveText('中小学核心种子词汇');
+  await expect(page.getByTestId('report-course-name')).toHaveText('Word Quest 核心词汇闯关');
+  await expect(page.getByTestId('report-round-label')).toHaveText('第 1 轮');
+  await expect(page.getByTestId('report-library-total')).toHaveText('500');
+  await expect(page.getByTestId('report-round-total')).toHaveText('10');
+  await expect(page.getByTestId('report-round-progress')).toHaveText('100%');
+  await expect(page.getByTestId('report-today-recognized')).toHaveText('10');
+  await expect(page.getByTestId('report-mastery-green')).toHaveText('10');
+  await expect(page.getByTestId('report-mastery-yellow')).toHaveText('0');
+  await expect(page.getByTestId('report-mastery-red')).toHaveText('0');
+  await expect(page.getByTestId('report-coach-comment')).toContainText('掌握扎实');
+  await expect(page.getByText('本地 Mock 演示数据')).toBeVisible();
   const persisted = await page.evaluate(() => JSON.parse(localStorage.getItem('word-quest-demo-state-v1') ?? '{}'));
   expect(Object.keys(persisted.results ?? {})).toHaveLength(1);
   expect(persisted.activeWordId).toBe('word-prejudice');
@@ -350,6 +369,12 @@ test('mixed real answers calculate new and review feedback from completed word i
   await expect(page.getByTestId('feedback-review-learned')).toHaveText('5');
   await expect(page.getByTestId('feedback-review-forgotten')).toHaveText('0');
   await expect(page.getByTestId('feedback-review-forgotten-rate')).toHaveText('0%');
+  await expect(page.getByTestId('report-today-recognized')).toHaveText('10');
+  await expect(page.getByTestId('report-mastery-green')).toHaveText('7');
+  await expect(page.getByTestId('report-mastery-yellow')).toHaveText('1');
+  await expect(page.getByTestId('report-mastery-red')).toHaveText('2');
+  await expect(page.getByTestId('report-round-progress')).toHaveText('100%');
+  await expect(page.getByTestId('report-coach-comment')).toContainText('整体状态良好');
 });
 
 test('progress overview labels cumulative feedback as local mock data', async ({ page }) => {
