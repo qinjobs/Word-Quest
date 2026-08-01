@@ -644,7 +644,16 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, revi
                   <button className="pronounce-button" type="button" onClick={() => setPronunciationStatus('playing')}><SpeakerLoudIcon />播放发音 <small>Mock 音频</small></button>
                   <span className="pronounce-status" role="status" aria-live="polite">{pronunciationStatus === 'playing' ? '正在播放 Mock 发音' : pronunciationStatus === 'done' ? '播放完成' : '发音待播放'}</span>
                   {answerMode ? (
-                    <div className="answer-editor"><Field id="answer-word" label="中文词义" value={answer} onChange={setAnswer} placeholder="输入你理解的中文含义" /><div className="inline-actions"><button type="button" onClick={() => { keyboard.hide(); setAnswerMode(false); }}>取消</button><button className="confirm-button" type="button" disabled={!answer.trim()} onClick={submitText}><CheckIcon />确认答案</button></div></div>
+                    <div className="answer-editor">
+                      <div className="field answer-field">
+                        <div className="answer-field__heading">
+                          <label htmlFor="answer-word">中文词义</label>
+                          {keyboard.visible ? <button className="keyboard-dismiss-button" type="button" onClick={() => keyboard.hide()}>收起键盘</button> : null}
+                        </div>
+                        <KeyboardInput id="answer-word" value={answer} placeholder="输入你理解的中文含义" onChange={(event) => setAnswer(event.currentTarget.value)} />
+                      </div>
+                      <div className="inline-actions"><button type="button" onClick={() => { keyboard.hide(); setAnswerMode(false); }}>取消</button><button className="confirm-button" type="button" disabled={!answer.trim()} onClick={submitText}><CheckIcon />确认答案</button></div>
+                    </div>
                   ) : (
                     <div className="answer-actions"><button type="button" onClick={() => setAnswerMode(true)}><Pencil2Icon />文字作答</button><button type="button" onClick={() => routeWithinChallenge('UI-10')}><SpeakerLoudIcon />语音作答</button><button className="skip-button" type="button" onClick={reveal}>不会</button></div>
                   )}

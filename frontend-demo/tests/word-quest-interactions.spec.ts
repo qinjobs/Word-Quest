@@ -158,6 +158,24 @@ test('core demo controls expose observable local behavior', async ({ page }) => 
   await expect(page.getByTestId('current-ui-id')).toHaveText('UI-07');
 });
 
+test('text answer keeps a visible way to dismiss the keyboard without losing the draft', async ({ page }) => {
+  await page.goto('/?review=1');
+  await openUi(page, 'UI-09');
+  await page.getByRole('button', { name: '文字作答' }).click();
+
+  const answer = page.getByLabel('中文词义');
+  await answer.fill('范围');
+  await expect(page.getByTestId('keyboard-dock')).toHaveAttribute('data-visible', 'true');
+
+  const dismiss = page.getByRole('button', { name: '收起键盘' });
+  await expect(dismiss).toBeVisible();
+  await dismiss.click();
+
+  await expect(page.getByTestId('keyboard-dock')).toHaveAttribute('data-visible', 'false');
+  await expect(answer).toHaveValue('范围');
+  await expect(page.getByRole('button', { name: '确认答案' })).toBeVisible();
+});
+
 test('navigating to another screen resets the shared mobile scroll position', async ({ page }) => {
   await page.goto('/?review=1');
   await openUi(page, 'UI-18');
