@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CHALLENGE_WORDS } from './mockData';
 import { scoreAnswer, scoreTabletAnswer } from './scoring';
-import type { Grade, ScoreResult, TabletScoreResult } from './types';
+import type { ChallengeWord, Grade, ScoreResult, TabletScoreResult } from './types';
 
 const range = CHALLENGE_WORDS.find((word) => word.lemma === 'range');
 
@@ -14,6 +14,63 @@ const curious = CHALLENGE_WORDS.find((word) => word.lemma === 'curious');
 if (!curious) {
   throw new Error('The curious challenge word must exist for scoring tests.');
 }
+
+const wine: ChallengeWord = {
+  id: 'wine',
+  lemma: 'wine',
+  ipa: '',
+  partOfSpeech: 'noun',
+  definition: '酒',
+  accepted: [],
+  partial: [],
+  conflicts: [],
+  exampleEn: '',
+  exampleZh: '',
+};
+
+const bar: ChallengeWord = {
+  ...wine,
+  id: 'bar',
+  lemma: 'bar',
+  definition: '酒吧',
+};
+
+const yoshi: ChallengeWord = {
+  ...wine,
+  id: 'yoshi',
+  lemma: 'yoshi',
+  definition: '𠮷',
+};
+
+const tweed: ChallengeWord = {
+  ...wine,
+  id: 'tweed',
+  lemma: 'tweed',
+  definition: '花呢',
+};
+
+const coffeeBar: ChallengeWord = {
+  ...wine,
+  id: 'coffee-bar',
+  lemma: 'coffee-bar',
+  definition: '咖啡吧',
+};
+
+const suffixConflict: ChallengeWord = {
+  ...wine,
+  id: 'suffix-conflict',
+  lemma: 'suffix-conflict',
+  definition: '冲突',
+  conflicts: ['冲突吧'],
+};
+
+const suffixPartial: ChallengeWord = {
+  ...wine,
+  id: 'suffix-partial',
+  lemma: 'suffix-partial',
+  definition: '花',
+  partial: ['花呢'],
+};
 
 function expectResultContract(result: ScoreResult, grade: Grade, matched: string[], missing: string[]) {
   expect(result.grade).toBe(grade);
@@ -39,6 +96,10 @@ describe('scoreAnswer', () => {
 
   it('scores a revealed answer as revealed', () => {
     expect(scoreAnswer(range, '', true)).toMatchObject({ grade: 'revealed', confidence: 1 });
+  });
+
+  it('keeps spoken affixes wrong in the legacy text-entry flow', () => {
+    expect(scoreAnswer(range, '意思是范围呀')).toMatchObject({ grade: 'wrong' });
   });
 
   it.each([
@@ -92,6 +153,49 @@ describe('scoreTabletAnswer', () => {
 
     expect(result).toMatchObject({ grade: 'correct', matched: ['范围'], missing: [] });
     expectBinaryGrade(result);
+  });
+
+  it('accepts a fixed spoken prefix and suffix around an accepted answer', () => {
+    expect(scoreTabletAnswer(range, '意思是范围呀')).toMatchObject({ grade: 'correct' });
+  });
+
+  it('does not trim 酒吧 into the one-character answer 酒', () => {
+    expect(scoreTabletAnswer(wine, '酒吧')).toMatchObject({ grade: 'wrong' });
+  });
+
+  it('accepts 酒吧 as a complete answer', () => {
+    expect(scoreTabletAnswer(bar, '酒吧')).toMatchObject({ grade: 'correct' });
+  });
+
+  it('normalizes a one-character answer with 呀 without weakening 吧 protection', () => {
+    expect(scoreTabletAnswer(wine, '意思是酒呀')).toMatchObject({ grade: 'correct' });
+    expect(scoreTabletAnswer(wine, '意思是酒吧')).toMatchObject({ grade: 'wrong' });
+    expect(scoreTabletAnswer(bar, '意思是酒吧')).toMatchObject({ grade: 'correct' });
+  });
+
+  it('counts supplementary-plane characters as one character for the 吧 guard', () => {
+    expect(scoreTabletAnswer(yoshi, '意思是𠮷吧')).toMatchObject({ grade: 'wrong' });
+    expect(scoreTabletAnswer(yoshi, '意思是𠮷呀')).toMatchObject({ grade: 'correct' });
+  });
+
+  it.each([
+    [tweed, '意思是花呢'],
+    [coffeeBar, '意思是咖啡吧'],
+  ])('keeps a valid suffix-ending answer exact-first', (word, answer) => {
+    expect(scoreTabletAnswer(word, answer)).toMatchObject({ grade: 'correct' });
+  });
+
+  it('does not let suffix fallback bypass an exact conflict', () => {
+    expect(scoreTabletAnswer(suffixConflict, '意思是冲突吧')).toMatchObject({ grade: 'wrong', matched: ['冲突吧'] });
+  });
+
+  it('keeps a core partial answer wrong instead of upgrading it through suffix fallback', () => {
+    expect(scoreTabletAnswer(suffixPartial, '意思是花呢')).toMatchObject({
+      grade: 'wrong',
+      confidence: 0.85,
+      matched: ['花呢'],
+      feedback: '释义不够准确，请查看标准答案。',
+    });
   });
 
   it.each([

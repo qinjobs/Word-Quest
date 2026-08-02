@@ -1,4 +1,5 @@
 import type { ChallengeWord, ScoreResult, TabletScoreResult } from './types';
+import { normalizeSpeechTranscript, normalizeSpeechTranscriptCore } from '../speech/normalizeTranscript';
 
 const normalizeAnswer = (value: string): string => value
   .trim()
@@ -34,7 +35,19 @@ export function scoreAnswer(word: ChallengeWord, answer: string, revealed = fals
 }
 
 export function scoreTabletAnswer(word: ChallengeWord, answer: string): TabletScoreResult {
-  const result = scoreAnswer(word, answer);
+  const coreResult = scoreAnswer(word, normalizeSpeechTranscriptCore(answer));
+  if (
+    coreResult.grade === 'correct'
+    || coreResult.grade === 'partial'
+    || (coreResult.grade === 'wrong' && coreResult.matched.length > 0)
+  ) {
+    return toTabletScoreResult(coreResult);
+  }
+
+  return toTabletScoreResult(scoreAnswer(word, normalizeSpeechTranscript(answer)));
+}
+
+function toTabletScoreResult(result: ScoreResult): TabletScoreResult {
   if (result.grade === 'correct') return { ...result, grade: 'correct' };
   return {
     ...result,
