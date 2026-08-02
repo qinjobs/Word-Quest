@@ -54,14 +54,22 @@ describe('tablet study library', () => {
     }
   });
 
-  it('accepts complete and normalized definition segments from fixture data', () => {
+  it('normalizes dirty full definitions and segments from fixture data', () => {
     const definition = TABLET_GROUP_WORDS.find((word) => word.lemma === 'intelligent')?.definition;
     expect(definition).toBe('有才智的；聪明的');
 
-    const answers = acceptedAnswers(definition!);
+    const answers = acceptedAnswers(`  ${definition}  `);
     expect(answers).toEqual(['有才智的；聪明的', '有才智的', '聪明的']);
     expect(answers).toEqual([...new Set(answers)]);
     expect(answers.every((answer) => answer.length > 0 && answer === answer.trim())).toBe(true);
+  });
+
+  it('filters empty answer segments and deduplicates Chinese separator candidates', () => {
+    expect(acceptedAnswers('  有才智的；；聪明的；有才智的  ')).toEqual([
+      '有才智的；；聪明的；有才智的',
+      '有才智的',
+      '聪明的',
+    ]);
   });
 
   it('exposes the three tablet libraries with only grade eight as production data', () => {
