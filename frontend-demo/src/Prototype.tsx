@@ -77,6 +77,8 @@ import {
 } from './demo/reducer';
 import { playFeedbackTone } from './demo/feedbackAudio';
 import { createBrowserMockSpeechRecognizer } from './demo/offlineSpeech';
+import { resolveBrowserMockSpeechResult } from './speech/mock/mockRecognizer';
+import { useRecognizerLifecycle } from './speech/useRecognizerLifecycle';
 import { SPEECH_CAPABILITY_COPY } from './demo/speechCapabilities';
 import {
   GRADE8_UNIT1_GROUP1,
@@ -747,20 +749,26 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, revi
     () => new URLSearchParams(window.location.search).get('mockAudio') === 'blocked',
     [],
   );
-  const recognizer = useMemo(() => {
-    if (mockSpeechScenario === 'no-speech') {
-      return createBrowserMockSpeechRecognizer({
-        fixtures: Object.fromEntries(TABLET_GROUP_WORDS.map((word) => [word.id, { kind: 'no-speech' as const }])),
-      });
-    }
-    if (mockSpeechScenario === 'unavailable') {
-      return createBrowserMockSpeechRecognizer({ fixtures: {} });
-    }
-    return createBrowserMockSpeechRecognizer();
-  }, [mockSpeechScenario]);
   const routeWithinChallenge = reviewDirect ? reviewNavigate : navigate;
   const challengeState = state;
   const stateActiveWord = TABLET_GROUP_WORDS.find((word) => word.id === challengeState.activeWordId);
+  const mockSpeechResult = useMemo(() => resolveBrowserMockSpeechResult({
+    scenario: mockSpeechScenario,
+    activeWord: stateActiveWord,
+    wordIndex: stateActiveWord
+      ? TABLET_GROUP_WORDS.findIndex((word) => word.id === stateActiveWord.id)
+      : -1,
+  }), [
+    mockSpeechScenario,
+    stateActiveWord?.id,
+    stateActiveWord?.definition,
+    stateActiveWord?.accepted,
+  ]);
+  const createRecognizer = useCallback(
+    () => createBrowserMockSpeechRecognizer({ result: mockSpeechResult }),
+    [mockSpeechResult],
+  );
+  const recognizer = useRecognizerLifecycle(createRecognizer);
   const displayedActiveWordId = instantFeedback && attemptedWordIdRef.current
     ? attemptedWordIdRef.current
     : challengeState.activeWordId;
@@ -809,7 +817,8 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, revi
   }, [mockAudioBlocked]);
 
   const beginAnswer = useCallback(async () => {
-    if (answeringRef.current || uiId !== 'UI-09' || !stateActiveWord) return;
+    const activeRecognizer = recognizer;
+    if (answeringRef.current || uiId !== 'UI-09' || !stateActiveWord || !activeRecognizer) return;
 
     clearPendingWork();
     answeringRef.current = true;
@@ -820,10 +829,12 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, revi
     setSpeechStatus('listening');
 
     try {
-      const recognition = await recognizer.recognize(stateActiveWord.id, {
+      const recognition = await activeRecognizer.recognize({
         signal: controller.signal,
         onStatus: (status) => {
-          if (!controller.signal.aborted) setSpeechStatus(status);
+          if (!controller.signal.aborted && (status === 'listening' || status === 'transcribing')) {
+            setSpeechStatus(status);
+          }
         },
       });
       if (controller.signal.aborted) return;
