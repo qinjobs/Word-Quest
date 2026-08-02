@@ -45,6 +45,7 @@ const STATE_KEYS = [
   'wordStates',
   'results',
   'levelComplete',
+  'reportAcknowledged',
   'pendingSync',
 ] as const;
 const UTC_MILLISECOND_ISO_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
@@ -65,6 +66,7 @@ interface PersistedDemoStateV2 {
   wordStates: Record<string, TabletWordState>;
   results: Record<string, TabletAnswerResult>;
   levelComplete: boolean;
+  reportAcknowledged: boolean;
   pendingSync: number;
 }
 
@@ -188,6 +190,7 @@ const normalizeState = (value: unknown): DemoState | null => {
     || !hasExactKeys(wordStates, WORD_IDS)
     || !isRecord(results)
     || typeof value.levelComplete !== 'boolean'
+    || typeof value.reportAcknowledged !== 'boolean'
     || typeof value.pendingSync !== 'number'
     || !Number.isSafeInteger(value.pendingSync)
     || value.pendingSync < 0) {
@@ -215,7 +218,8 @@ const normalizeState = (value: unknown): DemoState | null => {
   if (!unfinishedStatesAreValid
     || value.activeWordId !== expectedActiveWordId
     || value.lastCompletedWordId !== expectedLastCompletedWordId
-    || value.levelComplete !== complete) {
+    || value.levelComplete !== complete
+    || (value.reportAcknowledged && !complete)) {
     return null;
   }
 
@@ -258,8 +262,8 @@ const normalizeState = (value: unknown): DemoState | null => {
     ) as Record<string, TabletWordState>,
     results: normalizedResults,
     levelComplete: value.levelComplete,
+    reportAcknowledged: value.reportAcknowledged,
     pendingSync: value.pendingSync,
-    wordPage: 0,
   };
 };
 
@@ -350,6 +354,7 @@ export function saveDemoState(state: DemoState): boolean {
           }),
       ) as Record<string, TabletAnswerResult>,
       levelComplete: state.levelComplete,
+      reportAcknowledged: state.reportAcknowledged,
       pendingSync: state.pendingSync,
     };
 

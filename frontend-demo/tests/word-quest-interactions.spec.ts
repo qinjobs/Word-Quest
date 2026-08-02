@@ -1,5 +1,51 @@
 import { expect, test, type Page } from '@playwright/test';
 
+test.use({ viewport: { width: 1366, height: 900 } });
+
+const LEARNING_STORAGE_KEY = 'word-quest-demo-state-v2';
+const CUSTOM_STORAGE_KEY = 'word-quest-demo-custom-v1';
+const GROUP_WORD_IDS = Array.from({ length: 30 }, (_, index) => `g8s1-${String(index + 1).padStart(4, '0')}`);
+
+function completedLearningSnapshot(reportAcknowledged = true) {
+  const results = Object.fromEntries(GROUP_WORD_IDS.map((wordId, index) => [wordId, {
+    wordId,
+    grade: 'revealed',
+    answeredAt: new Date(Date.UTC(2026, 7, 2, 8, 0, index + 1)).toISOString(),
+    confidence: 1,
+    matched: [],
+    missing: ['本地测试释义'],
+    feedback: '已查看答案，下一次请独立作答。',
+  }]));
+  return {
+    schemaVersion: 2,
+    authenticated: true,
+    onboardingComplete: true,
+    selectedLibraryId: 'grade8-s1',
+    selectedUnitId: 'grade8-s1-unit1',
+    selectedGroupId: 'grade8-s1-unit1-group1',
+    sessionStartedAt: '2026-08-02T08:00:00.000Z',
+    gradeBand: '初中',
+    dailyGoal: 30,
+    speechMode: 'offline',
+    activeWordId: null,
+    lastCompletedWordId: GROUP_WORD_IDS.at(-1),
+    wordStates: Object.fromEntries(GROUP_WORD_IDS.map((wordId) => [wordId, 'revealed'])),
+    results,
+    levelComplete: true,
+    reportAcknowledged,
+    pendingSync: 3,
+  };
+}
+
+async function enterCompletedBusinessState(page: Page, reportAcknowledged = true) {
+  await page.goto('/');
+  await page.evaluate(({ key, snapshot }) => {
+    localStorage.setItem(key, JSON.stringify(snapshot));
+  }, { key: LEARNING_STORAGE_KEY, snapshot: completedLearningSnapshot(reportAcknowledged) });
+  await page.reload();
+  await expect(page.getByTestId('current-ui-id')).toHaveText(reportAcknowledged ? 'UI-19' : 'UI-18');
+}
+
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     const instrumentedWindow = window as typeof window & {
@@ -194,15 +240,15 @@ test('answer button ignores rapid duplicate activation and navigation aborts pen
   expect(Object.keys(learningState.results ?? {})).toHaveLength(1);
 });
 
-test('review UI-09 and UI-17 use immutable read-only fixtures', async ({ page }) => {
+test('review UI-09 and UI-17 use isolated interactive fixtures', async ({ page }) => {
   await page.goto('/?review=1');
   const before = await page.evaluate(() => localStorage.getItem('word-quest-demo-state-v2'));
 
   await openUi(page, 'UI-09');
-  await expect(page.getByTestId('review-fixture-notice')).toContainText('评审只读 Fixture');
+  await expect(page.getByTestId('review-fixture-notice')).toContainText('评审隔离 Fixture');
   await expect(page.locator('.tablet-word-card--current')).toContainText('dinosaur');
   await expect(page.getByText('1 / 30', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: '作答', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: '作答', exact: true })).toBeEnabled();
 
   await openUi(page, 'UI-17');
   await expect(page.getByTestId('standard-definition')).toHaveText('恐龙');
@@ -211,6 +257,115 @@ test('review UI-09 and UI-17 use immutable read-only fixtures', async ({ page })
   await expect(page.getByRole('status')).toContainText('发音 Mock');
   await expect(page.getByText(/transcript|example/i)).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem('word-quest-demo-state-v2'))).toBe(before);
+});
+
+test('all review mutations stay inside independent learning and custom fixtures', async ({ page }) => {
+  test.setTimeout(45_000);
+  const learningSnapshot = completedLearningSnapshot(true);
+  const customSnapshot = {
+    version: 1,
+    customListName: '真实业务词单',
+    customWords: [{ id: 'business-1', lemma: 'business', definition: '业务快照' }],
+    ruleApproved: false,
+    answerFeedbackEnabled: true,
+  };
+  await page.addInitScript(({ learningKey, customKey, learning, custom }) => {
+    localStorage.setItem(learningKey, JSON.stringify(learning));
+    localStorage.setItem(customKey, JSON.stringify(custom));
+    const instrumentedWindow = window as typeof window & {
+      reviewStorageMutations: { setItem: number; removeItem: number };
+    };
+    instrumentedWindow.reviewStorageMutations = { setItem: 0, removeItem: 0 };
+    const originalSetItem = Storage.prototype.setItem;
+    const originalRemoveItem = Storage.prototype.removeItem;
+    Storage.prototype.setItem = function setItem(key, value) {
+      if (key === learningKey || key === customKey) instrumentedWindow.reviewStorageMutations.setItem += 1;
+      originalSetItem.call(this, key, value);
+    };
+    Storage.prototype.removeItem = function removeItem(key) {
+      if (key === learningKey || key === customKey) instrumentedWindow.reviewStorageMutations.removeItem += 1;
+      originalRemoveItem.call(this, key);
+    };
+  }, {
+    learningKey: LEARNING_STORAGE_KEY,
+    customKey: CUSTOM_STORAGE_KEY,
+    learning: learningSnapshot,
+    custom: customSnapshot,
+  });
+  await page.goto('/?review=1');
+  const before = await page.evaluate(({ learningKey, customKey }) => ({
+    learning: localStorage.getItem(learningKey),
+    custom: localStorage.getItem(customKey),
+    mutations: (window as typeof window & {
+      reviewStorageMutations: { setItem: number; removeItem: number };
+    }).reviewStorageMutations,
+  }), { learningKey: LEARNING_STORAGE_KEY, customKey: CUSTOM_STORAGE_KEY });
+
+  await openUi(page, 'UI-02');
+  await page.getByLabel('账号').fill('student01');
+  await page.getByLabel('密码').fill('123456');
+  await page.getByRole('button', { name: '登录', exact: true }).click();
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-04');
+  await page.getByRole('button', { name: /中小学核心种子词汇/ }).click();
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-08');
+  await expect(page.getByTestId('review-fixture-notice')).toBeVisible();
+
+  await openUi(page, 'UI-23');
+  await page.getByLabel('词单名称').fill('评审隔离词单');
+  await page.getByRole('button', { name: '保存词单' }).click();
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-22');
+  await expect(page.getByRole('heading', { name: '评审隔离词单' })).toBeVisible();
+
+  await openUi(page, 'UI-24');
+  await page.getByLabel('英文单词').fill('reviewonly');
+  await page.getByLabel('中文标准义').fill('仅评审可见');
+  await page.getByRole('button', { name: '保存单词' }).click();
+  await expect(page.getByText('reviewonly', { exact: true })).toBeVisible();
+
+  await openUi(page, 'UI-25');
+  await page.getByRole('button', { name: '批准规则', exact: true }).click();
+  await page.getByRole('button', { name: '撤回批准', exact: true }).click();
+  await page.getByRole('button', { name: '打开规则审核面板', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '批准规则', exact: true }).click();
+  await expect(page.getByText('规则已批准', { exact: true })).toBeVisible();
+
+  await openUi(page, 'UI-31');
+  await page.getByRole('radio', { name: '20', exact: true }).click();
+  await expect(page.getByRole('radio', { name: '20', exact: true })).toHaveAttribute('aria-checked', 'true');
+
+  await openUi(page, 'UI-32');
+  await page.getByRole('button', { name: '体验离线语音 Mock' }).click();
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-10');
+  await page.getByRole('button', { name: '返回设备设置' }).click();
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-32');
+
+  await openUi(page, 'UI-33');
+  await page.getByRole('button', { name: '退出演示账号' }).click();
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-02');
+
+  await openUi(page, 'UI-34');
+  await page.getByRole('button', { name: '重置 DEMO' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '确认重置' }).click();
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-02');
+
+  await openUi(page, 'UI-35');
+  await page.getByRole('button', { name: '重试全部同步' }).click();
+  await expect(page.getByText('没有待处理事件')).toBeVisible();
+
+  await openUi(page, 'UI-18');
+  await page.getByRole('button', { name: '完成并返回今日' }).click();
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-19');
+  await page.getByRole('button', { name: '词库', exact: true }).click();
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-20');
+
+  const after = await page.evaluate(({ learningKey, customKey }) => ({
+    learning: localStorage.getItem(learningKey),
+    custom: localStorage.getItem(customKey),
+    mutations: (window as typeof window & {
+      reviewStorageMutations: { setItem: number; removeItem: number };
+    }).reviewStorageMutations,
+  }), { learningKey: LEARNING_STORAGE_KEY, customKey: CUSTOM_STORAGE_KEY });
+  expect(after).toEqual(before);
 });
 
 test('UI-31 presents answer feedback as a fixed capability instead of an ineffective toggle', async ({ page }) => {
@@ -368,15 +523,18 @@ test('review navigator can hold UI-01 for inspection', async ({ page }) => {
 });
 
 test('custom word survives reload and damaged custom storage falls back safely', async ({ page }) => {
-  await page.goto('/?review=1');
-  await openUi(page, 'UI-24');
+  await enterCompletedBusinessState(page);
+  await page.getByRole('button', { name: '词库', exact: true }).click();
+  await page.getByRole('button', { name: /^自定义词单 / }).click();
+  await page.getByRole('button', { name: '新增单词' }).click();
   await page.getByLabel('英文单词').fill('ocean');
   await page.getByLabel('中文标准义').fill('海洋');
   await page.getByRole('button', { name: '保存单词' }).click();
   await expect(page.getByText('ocean')).toBeVisible();
 
   await page.reload();
-  await openUi(page, 'UI-22');
+  await page.getByRole('button', { name: '词库', exact: true }).click();
+  await page.getByRole('button', { name: /^自定义词单 / }).click();
   await expect(page.getByText('ocean')).toBeVisible();
   await expect(page.getByText('海洋')).toBeVisible();
 
@@ -419,9 +577,9 @@ test('navigating to another screen resets the shared mobile scroll position', as
 });
 
 test('sign out persists across reload while retaining local learning state', async ({ page }) => {
-  await page.goto('/');
-  await logInToLibrarySelection(page);
-  await openUi(page, 'UI-33');
+  await enterCompletedBusinessState(page);
+  await page.getByRole('button', { name: '我的', exact: true }).click();
+  await page.getByRole('button', { name: /账号与安全/ }).click();
   await page.getByRole('button', { name: '退出演示账号' }).click();
   await expect(page.getByTestId('current-ui-id')).toHaveText('UI-02');
 
@@ -430,8 +588,8 @@ test('sign out persists across reload while retaining local learning state', asy
 });
 
 test('sync queue stays idempotent, persists retry, and isolates review fixtures', async ({ page }) => {
-  await page.goto('/?review=1');
-  await openUi(page, 'UI-30');
+  await enterCompletedBusinessState(page);
+  await page.getByRole('button', { name: '我的', exact: true }).click();
   await page.getByRole('button', { name: /离线与同步/ }).click();
   await expect(page.getByText('3 个待同步')).toBeVisible();
   await page.getByRole('button', { name: '重试全部同步' }).click();
@@ -444,9 +602,14 @@ test('sync queue stays idempotent, persists retry, and isolates review fixtures'
   await page.getByRole('button', { name: '返回' }).click();
   await openUi(page, 'UI-35');
   await expect(page.getByText('评审样例 · 3 个待同步')).toBeVisible();
+  await page.getByRole('button', { name: '重试全部同步' }).click();
+  await expect(page.getByText('没有待处理事件')).toBeVisible();
   await page.getByRole('button', { name: '返回' }).click();
   await page.getByRole('button', { name: /离线与同步/ }).click();
   await expect(page.getByText('没有待处理事件')).toBeVisible();
+
+  const business = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? '{}'), LEARNING_STORAGE_KEY);
+  expect(business.pendingSync).toBe(0);
 });
 
 test('custom vocabulary fields enforce readable bounds and the 500-word ceiling', async ({ page }) => {
@@ -471,7 +634,13 @@ test('custom vocabulary fields enforce readable bounds and the 500-word ceiling'
     }));
   });
   await page.reload();
-  await openUi(page, 'UI-24');
+  await page.evaluate(({ key, snapshot }) => {
+    localStorage.setItem(key, JSON.stringify(snapshot));
+  }, { key: LEARNING_STORAGE_KEY, snapshot: completedLearningSnapshot(true) });
+  await page.reload();
+  await page.getByRole('button', { name: '词库', exact: true }).click();
+  await page.getByRole('button', { name: /^自定义词单 / }).click();
+  await page.getByRole('button', { name: '新增单词' }).click();
   await expect(page.getByText('已达 500 词上限')).toBeVisible();
   await expect(page.getByRole('button', { name: '保存单词' })).toBeDisabled();
 });
@@ -491,6 +660,20 @@ test('progress overview labels cumulative feedback as local mock data', async ({
   await expect(page.getByTestId('cumulative-feedback-note')).toContainText('本地 Mock 累计示例');
   await expect(page.getByTestId('cumulative-review-learned-label')).toHaveText('复习词汇');
   await expect(page.getByTestId('cumulative-new-learned-label')).toHaveText('新学词汇');
+});
+
+test('an unacknowledged completed report resumes UI-18 then acknowledgement persists UI-19', async ({ page }) => {
+  await enterCompletedBusinessState(page, false);
+  await expect(page.getByTestId('report-completed')).toHaveText('30 / 30');
+
+  await page.reload();
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-18');
+  await page.getByRole('button', { name: '完成并返回今日' }).click();
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-19');
+  await expect(page.getByRole('heading', { name: '今天的 30 个词已完成' })).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-19');
 });
 
 test('thirty-word report opens after completing the group with 不会', async ({ page }) => {
@@ -523,9 +706,20 @@ test('thirty-word report opens after completing the group with 不会', async ({
   await expect(page.getByText(/partial/i)).toHaveCount(0);
   await expect(page.getByText('黄色词汇', { exact: true })).toHaveCount(0);
   await expect(page.getByText(/两页共 10 词|本轮总数.*10/)).toHaveCount(0);
+
+  await page.reload();
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-18');
+  await page.getByRole('button', { name: '完成并返回今日' }).click();
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-19');
+  await expect(page.getByRole('heading', { name: '今天的 30 个词已完成' })).toBeVisible();
+  await expect(page.getByText('比昨天多完成 30 词')).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-19');
+  await expect(page.getByRole('heading', { name: '今天的 30 个词已完成' })).toBeVisible();
 });
 
-test('direct report fixture is immutable and contains thirty correct results', async ({ page }) => {
+test('direct report fixture is isolated and contains thirty correct results', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 600 });
   await page.goto('/?review=1');
   const before = await page.evaluate(() => JSON.stringify(Object.fromEntries(
@@ -536,7 +730,7 @@ test('direct report fixture is immutable and contains thirty correct results', a
   )));
   await openUi(page, 'UI-18');
 
-  await expect(page.getByTestId('review-fixture-notice')).toContainText('评审只读 Fixture');
+  await expect(page.getByTestId('review-fixture-notice')).toContainText('评审隔离 Fixture');
   await expect(page.getByTestId('report-total')).toHaveText('30');
   await expect(page.getByTestId('report-completed')).toHaveText('30 / 30');
   await expect(page.getByTestId('report-correct')).toHaveText('30');
@@ -603,6 +797,8 @@ test('tablet library and learning-setting controls expose selection semantics, f
   }
 
   await openUi(page, 'UI-07');
+  await expect(page.getByRole('heading', { name: '30 个待学' })).toBeVisible();
+  await expect(page.getByText('本学习组共 30 词')).toBeVisible();
   await expect(page.getByTestId('screen-focus')).toBeFocused();
   await page.getByRole('button', { name: '学习说明' }).click();
   await expect(page.getByRole('dialog')).toContainText('每个学习组最多 30 词');
@@ -613,14 +809,17 @@ test('tablet library and learning-setting controls expose selection semantics, f
 
 test('UI-06 and UI-32 consistently disclose the local-only speech Mock', async ({ page }) => {
   await page.goto('/?review=1');
+  const capabilityCopy = '正式版由 sherpa-onnx 设备侧离线识别；浏览器评审版为确定性 Mock，不请求麦克风或网络。';
   await openUi(page, 'UI-06');
-  await expect(page.getByText('当前版本只保留设备侧离线语音，不访问真实麦克风或在线 STT。')).toBeVisible();
+  await expect(page.getByText('当前版本只保留设备侧离线语音，不访问真实麦克风或网络。')).toBeVisible();
+  await expect(page.getByText(capabilityCopy)).toBeVisible();
   await expect(page.getByText('本页仅供评审目录查看，不在主路径中跳转')).toBeVisible();
   await expect(page.getByRole('radio')).toHaveCount(0);
 
   await openUi(page, 'UI-32');
   await expect(page.getByText('以下结果为本地 Mock，不访问硬件权限。')).toBeVisible();
   await expect(page.getByText('麦克风：未调用 · 网络：不需要')).toBeVisible();
+  await expect(page.getByText(capabilityCopy)).toBeVisible();
   await expect(page.getByRole('button', { name: '体验离线语音 Mock' })).toBeVisible();
   await expectNoBrowserSpeechAccess(page);
 });

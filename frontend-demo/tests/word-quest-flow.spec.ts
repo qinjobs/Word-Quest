@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 
+test.use({ viewport: { width: 1366, height: 900 } });
+
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     window.localStorage.clear();
@@ -107,12 +109,12 @@ test('invalid password is rejected on the review route and Enter submits the log
   await expect(page.getByTestId('current-ui-id')).toHaveText('UI-02');
 });
 
-test('review UI-08 starts the read-only grade 8 fixture without writing learning state', async ({ page }) => {
+test('review UI-08 starts the isolated grade 8 fixture without writing business learning state', async ({ page }) => {
   await page.goto('/?review=1');
   await page.getByRole('button', { name: /^UI-08/ }).click();
 
   await expect(page.getByTestId('current-ui-id')).toHaveText('UI-08');
-  await expect(page.getByTestId('review-fixture-notice')).toContainText('评审只读 Fixture');
+  await expect(page.getByTestId('review-fixture-notice')).toContainText('评审隔离 Fixture');
   await expect(page.getByText('八年级上册英语单词', { exact: true })).toBeVisible();
   const before = await page.evaluate(() => ({
     snapshot: localStorage.getItem('word-quest-demo-state-v2'),
@@ -122,7 +124,7 @@ test('review UI-08 starts the read-only grade 8 fixture without writing learning
   await page.getByRole('button', { name: '开始第1组' }).click();
 
   await expect(page.getByTestId('current-ui-id')).toHaveText('UI-09');
-  await expect(page.getByTestId('review-fixture-notice')).toContainText('评审只读 Fixture');
+  await expect(page.getByTestId('review-fixture-notice')).toContainText('评审隔离 Fixture');
   await expect(page.locator('.tablet-word-card--current')).toContainText('dinosaur');
   const after = await page.evaluate(() => ({
     snapshot: localStorage.getItem('word-quest-demo-state-v2'),
@@ -131,7 +133,7 @@ test('review UI-08 starts the read-only grade 8 fixture without writing learning
   expect(after).toEqual(before);
 });
 
-test('normal UI-08 access without a library selection returns to UI-04', async ({ page }) => {
+test('review bottom navigation and UI-08 actions stay on the isolated review route', async ({ page }) => {
   await page.goto('/?review=1');
   await page.getByRole('button', { name: /^UI-07/ }).click();
   await expect(page.getByTestId('current-ui-id')).toHaveText('UI-07');
@@ -139,7 +141,7 @@ test('normal UI-08 access without a library selection returns to UI-04', async (
   await page.getByRole('button', { name: '今日', exact: true }).click();
   await page.getByRole('button', { name: /开始闯关/ }).click();
 
-  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-04');
-  await expect(page.getByRole('heading', { name: '你需要学习哪一个词库？' })).toBeVisible();
-  await expect(page.getByText('已选词库')).toHaveCount(0);
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-08');
+  await expect(page.getByTestId('review-fixture-notice')).toBeVisible();
+  await expect(page.getByText('隔离词库 Fixture')).toBeVisible();
 });

@@ -1,5 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
+test.use({ viewport: { width: 1366, height: 900 } });
+
 type DeviceCase = {
   id: 'ipad-landscape' | 'android-tablet';
   label: 'iPad Landscape' | 'Android Tablet';
@@ -209,6 +211,17 @@ for (const device of DEVICES) {
     await expect(page.getByTestId('keyboard-dock')).toHaveAttribute('data-visible', 'true');
     await expect(page.getByTestId('tablet-keyboard')).toBeVisible();
     await expect(page.getByRole('navigation', { name: '主导航' })).toHaveCount(0);
+
+    await page.getByTestId('tablet-keyboard').getByRole('button', { name: '完成', exact: true }).click();
+    await expect(page.getByTestId('keyboard-dock')).toHaveAttribute('data-visible', 'false');
+    await expect(page.getByTestId('tablet-keyboard')).toHaveCount(0);
+    await expect(page.getByRole('navigation', { name: '主导航' })).toBeVisible();
+    await expect(listName).not.toBeFocused();
+    await expect(listName).toHaveValue('课堂重点词');
+
+    await listName.focus();
+    await expect(page.getByTestId('tablet-keyboard')).toBeVisible();
+    await expect(page.getByRole('navigation', { name: '主导航' })).toHaveCount(0);
     await page.getByRole('button', { name: '返回', exact: true }).click();
     await expect(page.getByTestId('current-ui-id')).toHaveText('UI-20');
     await expect(page.getByTestId('keyboard-dock')).toHaveAttribute('data-visible', 'false');
@@ -297,11 +310,26 @@ test('1024x600 scales both frames fully into view and keeps UI-08/UI-09 usable',
   }
 });
 
-test('portrait viewport replaces the app with the rotate-device instruction', async ({ page }) => {
-  await page.setViewportSize({ width: 600, height: 1024 });
+for (const viewport of [
+  { width: 768, height: 1024 },
+  { width: 820, height: 1180 },
+  { width: 1024, height: 1366 },
+]) {
+  test(`${viewport.width}x${viewport.height} portrait replaces the app with the rotate-device instruction`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await page.goto('/');
+    await expect(page.getByText('请旋转设备横屏使用', { exact: true })).toBeVisible();
+    await expect(page.getByTestId('tablet-screen')).not.toBeVisible();
+    await expect(page.locator('.tablet-scale-box')).not.toBeVisible();
+  });
+}
+
+test('landscape continues to display the tablet scale instead of the portrait instruction', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 600 });
   await page.goto('/');
-  await expect(page.getByText('请旋转设备横屏使用', { exact: true })).toBeVisible();
-  await expect(page.getByTestId('tablet-screen')).not.toBeVisible();
+  await expect(page.getByTestId('tablet-screen')).toBeVisible();
+  await expect(page.locator('.tablet-scale-box')).toBeVisible();
+  await expect(page.getByText('请旋转设备横屏使用', { exact: true })).not.toBeVisible();
 });
 
 test('the local demo declares an embedded favicon before browser fallback', async ({ page }) => {
@@ -350,7 +378,7 @@ test('reference tokens visibly drive the tablet challenge and standard-answer st
   await expect(page.getByTestId('answer-result-label')).toHaveCSS('color', 'rgb(8, 112, 72)');
 });
 
-test('core tablet controls expose touch, focus, and disabled states', async ({ page }) => {
+test('core tablet controls expose touch, focus, and review-interaction states', async ({ page }) => {
   await page.goto('/?review=1');
   const reviewTrigger = page.locator('.review-trigger');
   await expectTouchTarget(reviewTrigger);
@@ -367,9 +395,7 @@ test('core tablet controls expose touch, focus, and disabled states', async ({ p
   await openUi(page, 'UI-09');
   const answer = page.getByRole('button', { name: '作答', exact: true });
   await expectTouchTarget(answer);
-  await expect(answer).toBeDisabled();
-  const opacity = Number(await answer.evaluate((element) => getComputedStyle(element).opacity));
-  expect(opacity).toBeLessThanOrEqual(0.55);
+  await expect(answer).toBeEnabled();
 });
 
 test('rule, help, and reset sheets expose visible keyboard focus on actionable buttons', async ({ page }) => {

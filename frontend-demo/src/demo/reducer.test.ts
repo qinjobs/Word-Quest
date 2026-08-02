@@ -4,10 +4,8 @@ import {
   DAILY_GOALS,
   GRADE_BANDS,
   SPEECH_MODES,
-  TABLET_SPEECH_MODES,
   createInitialState,
   demoReducer,
-  selectVisibleWords,
   selectWordWindow,
   type DemoAction,
   type DemoState,
@@ -86,6 +84,7 @@ describe('thirty-word tablet learning state', () => {
       lastCompletedWordId: null,
       results: {},
       levelComplete: false,
+      reportAcknowledged: false,
       pendingSync: 3,
     });
     expect(Object.keys(state.wordStates)).toHaveLength(30);
@@ -473,6 +472,7 @@ describe('thirty-word tablet learning state', () => {
     expect(twentyNine.activeWordId).toBe(TABLET_GROUP_WORDS[29]?.id);
     expect(Object.keys(twentyNine.results)).toHaveLength(29);
     expect(complete.levelComplete).toBe(true);
+    expect(complete.reportAcknowledged).toBe(false);
     expect(complete.activeWordId).toBeNull();
     expect(complete.lastCompletedWordId).toBe(TABLET_GROUP_WORDS[29]?.id);
     expect(Object.keys(complete.results)).toHaveLength(30);
@@ -487,21 +487,44 @@ describe('thirty-word tablet learning state', () => {
     });
     expect(afterCompletion).toBe(complete);
   });
+
+  it('acknowledges only a completed report and remains idempotent', () => {
+    const incomplete = answerWords(29);
+    expect(demoReducer(incomplete, { type: 'ACKNOWLEDGE_REPORT' })).toBe(incomplete);
+
+    const complete = answerActive(incomplete, 29);
+    const acknowledged = demoReducer(complete, { type: 'ACKNOWLEDGE_REPORT' });
+
+    expect(acknowledged).toEqual({ ...complete, reportAcknowledged: true });
+    expect(demoReducer(acknowledged, { type: 'ACKNOWLEDGE_REPORT' })).toBe(acknowledged);
+  });
+
+  it('resets report acknowledgement when selecting or starting new learning', () => {
+    const selected = demoReducer(createInitialState(), {
+      type: 'SELECT_LIBRARY',
+      libraryId: 'grade8-s1',
+    });
+    const acknowledgedSelection = { ...selected, reportAcknowledged: true };
+    const reselected = demoReducer(acknowledgedSelection, {
+      type: 'SELECT_LIBRARY',
+      libraryId: 'grade8-s1',
+    });
+    expect(reselected.reportAcknowledged).toBe(false);
+
+    const acknowledgedBeforeStart = { ...selected, reportAcknowledged: true };
+    const started = demoReducer(acknowledgedBeforeStart, {
+      type: 'START_GROUP',
+      startedAt: SESSION_STARTED_AT,
+    });
+    expect(started.reportAcknowledged).toBe(false);
+    expect(demoReducer(started, { type: 'RESET' }).reportAcknowledged).toBe(false);
+  });
 });
 
 describe('preferences, authentication, sync, and reset', () => {
   it('exposes offline as the only speech mode and rejects legacy or unknown modes', () => {
-    expect(TABLET_SPEECH_MODES).toEqual(['offline']);
-    expect(SPEECH_MODES).toEqual(['hybrid', 'online', 'offline']);
-
-    const initial = createInitialState();
-    for (const speechMode of ['hybrid', 'online', 'unknown']) {
-      expect(demoReducer(initial, {
-        type: 'SET_SPEECH_MODE',
-        speechMode,
-      } as DemoAction)).toBe(initial);
-    }
-    expect(demoReducer(initial, { type: 'SET_SPEECH_MODE', speechMode: 'offline' })).toBe(initial);
+    expect(SPEECH_MODES).toEqual(['offline']);
+    expect(createInitialState().speechMode).toBe('offline');
   });
 
   it('supports grade, daily goal, auth, legacy onboarding review, and sync actions', () => {
@@ -562,23 +585,5 @@ describe('preferences, authentication, sync, and reset', () => {
     expect(signedOut.dailyGoal).toBe(30);
     expect(signedOut.results).toEqual(progressed.results);
     expect(demoReducer(signedOut, { type: 'SIGN_OUT' })).toBe(signedOut);
-  });
-});
-
-describe('deprecated five-word page compatibility', () => {
-  it('exposes only the first ten tablet words without changing thirty-word progression', () => {
-    const initial = createStartedState();
-    const locked = demoReducer(initial, { type: 'GO_TO_WORD_PAGE', page: 1 });
-    const fiveAnswered = answerWords(5);
-    const secondPage = demoReducer(fiveAnswered, { type: 'GO_TO_WORD_PAGE', page: 1 });
-
-    expect(selectVisibleWords(initial)).toEqual(TABLET_GROUP_WORDS.slice(0, 5));
-    expect(locked).toBe(initial);
-    expect(selectVisibleWords(secondPage)).toEqual(TABLET_GROUP_WORDS.slice(5, 10));
-    expect(secondPage.wordPage).toBe(1);
-    expect(secondPage.activeWordId).toBe(TABLET_GROUP_WORDS[5]?.id);
-    expect(Object.keys(secondPage.results)).toHaveLength(5);
-    expect(secondPage.wordStates).toEqual(fiveAnswered.wordStates);
-    expect(secondPage.results).toBe(fiveAnswered.results);
   });
 });

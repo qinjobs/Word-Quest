@@ -11,18 +11,12 @@ import type {
   TabletLibraryId,
 } from './types';
 
-const LEGACY_PAGE_SIZE = 5;
-const LEGACY_PAGE_WORDS = TABLET_GROUP_WORDS.slice(0, 10);
-
 export const GRADE_BANDS = ['小学', '初中', '高中'] as const;
 export const DAILY_GOALS = [10, 15, 20, 30] as const;
-export const TABLET_SPEECH_MODES = ['offline'] as const;
-/** @deprecated Removed with the legacy challenge UI in Task 6. */
-export const SPEECH_MODES = ['hybrid', 'online', 'offline'] as const;
+export const SPEECH_MODES = ['offline'] as const;
 
 export type GradeBand = (typeof GRADE_BANDS)[number];
 export type DailyGoal = (typeof DAILY_GOALS)[number];
-/** @deprecated Hybrid and online remain type-visible only until the legacy UI is replaced in Task 6. */
 export type SpeechMode = (typeof SPEECH_MODES)[number];
 export type TabletWordState = 'unseen' | 'active' | TabletAnswerGrade;
 
@@ -42,9 +36,8 @@ export interface DemoState {
   wordStates: Record<string, TabletWordState>;
   results: Record<string, TabletAnswerResult>;
   levelComplete: boolean;
+  reportAcknowledged: boolean;
   pendingSync: number;
-  /** @deprecated Removed with tablet ChallengeScreen in Task 7 */
-  wordPage: 0 | 1;
 }
 
 export type DemoAction =
@@ -55,22 +48,18 @@ export type DemoAction =
   | { type: 'START_GROUP'; startedAt: string }
   | { type: 'SET_GRADE_BAND'; gradeBand: GradeBand }
   | { type: 'SET_DAILY_GOAL'; dailyGoal: DailyGoal }
-  | { type: 'SET_SPEECH_MODE'; speechMode: SpeechMode }
-  /** @deprecated Removed with tablet ChallengeScreen in Task 7 */
-  | { type: 'GO_TO_WORD_PAGE'; page: 0 | 1 }
   | {
     type: 'ANSWER_WORD';
     wordId: string;
     answer: string;
-    /** @deprecated Optional only until legacy ChallengeScreen is removed in Task 7. */
-    answeredAt?: string;
+    answeredAt: string;
   }
   | {
     type: 'REVEAL_WORD';
     wordId: string;
-    /** @deprecated Optional only until legacy ChallengeScreen is removed in Task 7. */
-    answeredAt?: string;
+    answeredAt: string;
   }
+  | { type: 'ACKNOWLEDGE_REPORT' }
   | { type: 'QUEUE_SYNC_EVENT' }
   | { type: 'RETRY_SYNC' }
   | { type: 'RESET' };
@@ -91,12 +80,6 @@ const hasValidGroupSelection = (state: DemoState): boolean => (
   && state.selectedUnitId === GRADE8_UNIT1_GROUP1.unitId
   && state.selectedGroupId === GRADE8_UNIT1_GROUP1.id
 );
-
-const isCompleted = (state: TabletWordState): boolean => state !== 'unseen' && state !== 'active';
-
-const firstLegacyPageComplete = (state: DemoState): boolean => LEGACY_PAGE_WORDS
-  .slice(0, LEGACY_PAGE_SIZE)
-  .every((word) => isCompleted(state.wordStates[word.id] ?? 'unseen'));
 
 const isTabletAnswerResult = (value: TabletAnswerResult): boolean => (
   TABLET_GROUP_WORDS.some((word) => word.id === value.wordId)
@@ -151,6 +134,7 @@ const completeActiveWord = (
       [result.wordId]: result,
     },
     levelComplete: !nextWord,
+    reportAcknowledged: false,
   };
 };
 
@@ -175,15 +159,9 @@ export function createInitialState(): DemoState {
     wordStates,
     results: {},
     levelComplete: false,
+    reportAcknowledged: false,
     pendingSync: 3,
-    wordPage: 0,
   };
-}
-
-/** @deprecated Removed with tablet ChallengeScreen in Task 7 */
-export function selectVisibleWords(state: DemoState): ChallengeWord[] {
-  const start = state.wordPage * LEGACY_PAGE_SIZE;
-  return LEGACY_PAGE_WORDS.slice(start, start + LEGACY_PAGE_SIZE);
 }
 
 export function selectWordWindow(
@@ -222,7 +200,8 @@ export function demoReducer(state: DemoState, action: DemoAction): DemoState {
       if (state.selectedLibraryId === library.id
         && state.selectedUnitId === GRADE8_UNIT1_GROUP1.unitId
         && state.selectedGroupId === GRADE8_UNIT1_GROUP1.id
-        && state.onboardingComplete) {
+        && state.onboardingComplete
+        && !state.reportAcknowledged) {
         return state;
       }
 
@@ -232,6 +211,7 @@ export function demoReducer(state: DemoState, action: DemoAction): DemoState {
         selectedUnitId: GRADE8_UNIT1_GROUP1.unitId,
         selectedGroupId: GRADE8_UNIT1_GROUP1.id,
         onboardingComplete: true,
+        reportAcknowledged: false,
       };
     }
     case 'START_GROUP':
@@ -240,7 +220,7 @@ export function demoReducer(state: DemoState, action: DemoAction): DemoState {
         || !isValidTimestamp(action.startedAt)) {
         return state;
       }
-      return { ...state, sessionStartedAt: action.startedAt };
+      return { ...state, sessionStartedAt: action.startedAt, reportAcknowledged: false };
     case 'SET_GRADE_BAND':
       return !GRADE_BANDS.some((gradeBand) => gradeBand === action.gradeBand)
         || action.gradeBand === state.gradeBand
@@ -251,17 +231,6 @@ export function demoReducer(state: DemoState, action: DemoAction): DemoState {
         || action.dailyGoal === state.dailyGoal
         ? state
         : { ...state, dailyGoal: action.dailyGoal };
-    case 'SET_SPEECH_MODE':
-      return !TABLET_SPEECH_MODES.some((speechMode) => speechMode === action.speechMode)
-        || action.speechMode === state.speechMode
-        ? state
-        : { ...state, speechMode: action.speechMode };
-    case 'GO_TO_WORD_PAGE':
-      if (action.page === state.wordPage
-        || (action.page === 1 && !firstLegacyPageComplete(state))) {
-        return state;
-      }
-      return { ...state, wordPage: action.page };
     case 'ANSWER_WORD': {
       if (!hasValidGroupSelection(state)
         || !isValidTimestamp(state.sessionStartedAt)
@@ -306,6 +275,10 @@ export function demoReducer(state: DemoState, action: DemoAction): DemoState {
         feedback: '已查看答案，下一次请独立作答。',
       });
     }
+    case 'ACKNOWLEDGE_REPORT':
+      return !state.levelComplete || state.reportAcknowledged
+        ? state
+        : { ...state, reportAcknowledged: true };
     case 'QUEUE_SYNC_EVENT':
       return state.pendingSync >= Number.MAX_SAFE_INTEGER
         ? state

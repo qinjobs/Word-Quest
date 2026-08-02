@@ -3002,7 +3002,7 @@ h2 {
   .tablet-answer-actions button { min-height: 48px; }
 }
 
-@media (orientation: portrait) and (max-width: 900px) {
+@media (orientation: portrait) {
   .tablet-device-picker,
   .tablet-scale-box,
   .tablet-screen {

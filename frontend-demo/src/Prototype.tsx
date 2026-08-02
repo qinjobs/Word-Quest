@@ -113,25 +113,61 @@ const NAV_IDS = new Set([
 ]);
 const ScreenHelpContext = createContext<() => void>(() => undefined);
 const REVIEW_STARTED_AT = '2026-08-02T00:00:00.000Z';
-const REVIEW_UI09_STATE: DemoState = Object.freeze({
-  ...createInitialState(),
-  authenticated: true,
-  onboardingComplete: true,
-  selectedLibraryId: 'grade8-s1',
-  selectedUnitId: GRADE8_UNIT1_GROUP1.unitId,
-  selectedGroupId: GRADE8_UNIT1_GROUP1.id,
-  sessionStartedAt: REVIEW_STARTED_AT,
-});
-const REVIEW_UI17_STATE: DemoState = Object.freeze(demoReducer(REVIEW_UI09_STATE, {
-  type: 'ANSWER_WORD',
-  wordId: TABLET_GROUP_WORDS[0]?.id ?? '',
-  answer: TABLET_GROUP_WORDS[0]?.accepted[0] ?? '',
-  answeredAt: '2026-08-02T00:00:01.000Z',
-}));
 const REVIEW_REPORT_NOW_MS = Date.parse('2026-08-02T00:05:00.000Z');
-const REVIEW_UI18_RESULTS = Object.freeze(Object.fromEntries(
-  GRADE8_UNIT1_GROUP1.wordIds.map((wordId) => [wordId, Object.freeze({ grade: 'correct' as const })]),
-));
+const GROUP_WORD_COUNT = GRADE8_UNIT1_GROUP1.wordIds.length;
+
+type ReviewAction = DemoAction | { type: 'LOAD_REVIEW_FIXTURE'; uiId: UiId };
+
+function createReviewSelectedState(started = true): DemoState {
+  let state = demoReducer(createInitialState(), { type: 'AUTHENTICATE' });
+  state = demoReducer(state, { type: 'SELECT_LIBRARY', libraryId: 'grade8-s1' });
+  return started
+    ? demoReducer(state, { type: 'START_GROUP', startedAt: REVIEW_STARTED_AT })
+    : state;
+}
+
+function answerReviewWords(state: DemoState, count: number): DemoState {
+  let next = state;
+  for (let index = 0; index < count; index += 1) {
+    const word = TABLET_GROUP_WORDS[index];
+    if (!word) break;
+    next = demoReducer(next, {
+      type: 'ANSWER_WORD',
+      wordId: word.id,
+      answer: word.accepted[0] ?? word.definition,
+      answeredAt: new Date(Date.parse(REVIEW_STARTED_AT) + ((index + 1) * 1_000)).toISOString(),
+    });
+  }
+  return next;
+}
+
+function createReviewState(uiId: UiId = 'UI-07'): DemoState {
+  if (uiId === 'UI-02') return createInitialState();
+  if (uiId === 'UI-04') return demoReducer(createInitialState(), { type: 'AUTHENTICATE' });
+  if (uiId === 'UI-08') return createReviewSelectedState(false);
+  if (uiId === 'UI-17') return answerReviewWords(createReviewSelectedState(), 1);
+  if (uiId === 'UI-18' || uiId === 'UI-19') {
+    const complete = answerReviewWords(createReviewSelectedState(), GROUP_WORD_COUNT);
+    return uiId === 'UI-19'
+      ? demoReducer(complete, { type: 'ACKNOWLEDGE_REPORT' })
+      : complete;
+  }
+  return createReviewSelectedState();
+}
+
+function reviewReducer(state: DemoState, action: ReviewAction): DemoState {
+  return action.type === 'LOAD_REVIEW_FIXTURE'
+    ? createReviewState(action.uiId)
+    : demoReducer(state, action);
+}
+
+function createReviewCustomFixture() {
+  return {
+    customListName: '评审旅行词单',
+    customWords: DEFAULT_CUSTOM_UI_STATE.customWords.map((word) => ({ ...word })),
+    ruleApproved: false,
+  };
+}
 
 function moveRadioSelection<T extends string | number>(
   event: ReactKeyboardEvent<HTMLButtonElement>,
@@ -167,7 +203,7 @@ function moveRadioSelection<T extends string | number>(
 function getResumeScreen(state: DemoState): UiId {
   if (!state.authenticated) return 'UI-02';
   if (!state.selectedLibraryId) return 'UI-04';
-  if (state.levelComplete) return 'UI-18';
+  if (state.levelComplete) return state.reportAcknowledged ? 'UI-19' : 'UI-18';
   if (Object.keys(state.results).length > 0) return 'UI-09';
   return 'UI-08';
 }
@@ -448,7 +484,7 @@ function AuthScreens({ uiId, state, dispatch, navigate, reviewDirect }: {
   return (
     <section className="auth-screen option-screen">
       <AppHeader uiId={uiId} title="设备能力检测" />
-      <div className="step-counter">历史页面</div><h1>离线语音作答</h1><p>当前版本只保留设备侧离线语音，不访问真实麦克风或在线 STT。</p>
+      <div className="step-counter">历史页面</div><h1>离线语音作答</h1><p>当前版本只保留设备侧离线语音，不访问真实麦克风或网络。</p>
       <div className="capability-list" aria-label="语音模式">
         <div className="capability-static"><KeyboardIcon /><span><strong>{SPEECH_CAPABILITY_COPY.offline.label}</strong><small>{SPEECH_CAPABILITY_COPY.offline.description}</small></span><CheckCircledIcon /></div>
       </div>
@@ -461,13 +497,12 @@ function KeyboardIcon() {
   return <FileTextIcon />;
 }
 
-function TodayScreens({ uiId, state, dispatch, navigate, reviewDirect, reviewNavigate }: {
+function TodayScreens({ uiId, state, dispatch, navigate, reviewDirect }: {
   uiId: UiId;
   state: DemoState;
   dispatch: Dispatch<DemoAction>;
   navigate: Navigate;
   reviewDirect: boolean;
-  reviewNavigate: Navigate;
 }) {
   const selectedLibrary = TABLET_LIBRARIES.find((library) => library.id === state.selectedLibraryId);
 
@@ -486,10 +521,6 @@ function TodayScreens({ uiId, state, dispatch, navigate, reviewDirect, reviewNav
       );
     }
     const startGroup = () => {
-      if (reviewDirect) {
-        reviewNavigate('UI-09');
-        return;
-      }
       if (!selectedLibrary) {
         navigate('UI-04');
         return;
@@ -497,14 +528,14 @@ function TodayScreens({ uiId, state, dispatch, navigate, reviewDirect, reviewNav
       dispatch({ type: 'START_GROUP', startedAt: new Date().toISOString() });
       navigate('UI-09');
     };
-    const backToLibraries = () => (reviewDirect ? reviewNavigate('UI-04') : navigate('UI-04'));
+    const backToLibraries = () => navigate('UI-04');
     return (
       <section className="standard-screen level-preview tablet-group-preview">
         <AppHeader uiId={uiId} title="30词学习组预览" onBack={backToLibraries} />
-        {reviewDirect ? <p className="mock-note tablet-mock-disclosure" data-testid="review-fixture-notice"><InfoCircledIcon />评审只读 Fixture · 不写入学习进度</p> : null}
+        {reviewDirect ? <p className="mock-note tablet-mock-disclosure" data-testid="review-fixture-notice"><InfoCircledIcon />评审隔离 Fixture · 不写入业务学习进度</p> : null}
         <div className="tablet-preview-heading">
-          <div className="selected-library-card"><span><ReaderIcon /></span><div><small>{reviewDirect ? '只读词库 Fixture' : '已选词库'}</small><strong>{previewLibrary.name}</strong><p>{previewLibrary.sourceLabel} · {previewLibrary.totalWords} 词</p></div><CheckCircledIcon /></div>
-          <div className="preview-title"><p className="eyebrow">UNIT 1 · GROUP 1</p><h1>{GRADE8_UNIT1_GROUP1.unitTitle}</h1><div><span>第1组</span><span>30 个待学词</span></div><p>第1单元中的第1个学习组</p></div>
+          <div className="selected-library-card"><span><ReaderIcon /></span><div><small>{reviewDirect ? '隔离词库 Fixture' : '已选词库'}</small><strong>{previewLibrary.name}</strong><p>{previewLibrary.sourceLabel} · {previewLibrary.totalWords} 词</p></div><CheckCircledIcon /></div>
+          <div className="preview-title"><p className="eyebrow">UNIT 1 · GROUP 1</p><h1>{GRADE8_UNIT1_GROUP1.unitTitle}</h1><div><span>第1组</span><span>{GROUP_WORD_COUNT} 个待学词</span></div><p>第1单元中的第1个学习组</p></div>
         </div>
         <div className="word-preview-list tablet-word-preview tablet-preview-grid" aria-label="30 词预览">{TABLET_GROUP_WORDS.map((word, index) => <span data-testid="preview-word" key={word.id}><small>{String(index + 1).padStart(2, '0')}</small><strong>{word.lemma}</strong></span>)}</div>
         {previewLibrary.mockOnly ? <p className="mock-note tablet-mock-disclosure"><InfoCircledIcon />本地 Mock：暂用八年级上册第1组演示，完整词库尚未导入</p> : null}
@@ -517,8 +548,8 @@ function TodayScreens({ uiId, state, dispatch, navigate, reviewDirect, reviewNav
     return (
       <section className="standard-screen today-complete">
         <AppHeader uiId={uiId} title="今日任务完成" />
-        <div className="success-orbit"><CheckIcon /></div><p className="eyebrow">DAILY GOAL</p><h1>今天的 10 个词已完成</h1><p>连续学习 8 天。明天会根据本地演示规则安排复习。</p>
-        <div className="streak-card"><span>连续学习</span><strong>8 天</strong><small>比昨天多完成 10 词</small></div>
+        <div className="success-orbit"><CheckIcon /></div><p className="eyebrow">DAILY GOAL</p><h1>今天的 {GROUP_WORD_COUNT} 个词已完成</h1><p>连续学习 8 天。明天会根据本地演示规则安排复习。</p>
+        <div className="streak-card"><span>连续学习</span><strong>8 天</strong><small>比昨天多完成 {GROUP_WORD_COUNT} 词</small></div>
         <PrimaryButton onClick={() => navigate('UI-27')}>查看学习进度</PrimaryButton>
       </section>
     );
@@ -528,7 +559,7 @@ function TodayScreens({ uiId, state, dispatch, navigate, reviewDirect, reviewNav
     <section className="standard-screen today-screen">
       <AppHeader uiId={uiId} title="今日首页" />
       <div className="today-greeting"><div><p>早上好，学习者</p><h1>今天完成一小关</h1></div><span className="streak-pill"><RocketIcon />连续 7 天</span></div>
-      <div className="mission-card"><div className="mission-top"><span className="mission-icon"><ReaderIcon /></span><div><p>今日核心任务</p><h2>10 个待学</h2></div><span className="progress-ring">0%</span></div><div className="mission-split"><span><strong>5</strong> 个新词</span><span><strong>5</strong> 个复习</span></div><PrimaryButton onClick={() => navigate('UI-08')}>开始闯关<ArrowRightIcon /></PrimaryButton></div>
+      <div className="mission-card"><div className="mission-top"><span className="mission-icon"><ReaderIcon /></span><div><p>今日核心任务</p><h2>{GROUP_WORD_COUNT} 个待学</h2></div><span className="progress-ring">0%</span></div><div className="mission-split"><span>本学习组共 <strong>{GROUP_WORD_COUNT}</strong> 词</span><span>完成整组后生成学习报告</span></div><PrimaryButton onClick={() => navigate('UI-08')}>开始闯关<ArrowRightIcon /></PrimaryButton></div>
       <section className="section-block"><div className="section-title"><h2>学习节奏</h2><span>本周</span></div><div className="week-bars">{[58, 72, 44, 86, 65, 24, 16].map((value, index) => <div key={String(index)}><span style={{ height: `${value}%` }} /><small>{'一二三四五六日'[index]}</small></div>)}</div></section>
       <div className="offline-card"><MobileIcon /><div><strong>设备能力已就绪</strong><small>{SPEECH_CAPABILITY_COPY[state.speechMode].label} · 本地 Mock</small></div><ChevronRightIcon /></div>
     </section>
@@ -579,8 +610,9 @@ const TABLET_RESULT_LABEL: Record<TabletAnswerGrade, string> = {
   revealed: '不会',
 };
 
-function TabletReportScreen({ state, reviewDirect, navigate }: {
+function TabletReportScreen({ state, dispatch, reviewDirect, navigate }: {
   state: DemoState;
+  dispatch: Dispatch<DemoAction>;
   reviewDirect: boolean;
   navigate: Navigate;
 }) {
@@ -589,13 +621,12 @@ function TabletReportScreen({ state, reviewDirect, navigate }: {
     ?? GRADE8_UNIT1_GROUP1;
   const selectedLibrary = TABLET_LIBRARIES.find((library) => library.id === state.selectedLibraryId)
     ?? TABLET_LIBRARIES[0];
-  const reportResults = reviewDirect ? REVIEW_UI18_RESULTS : state.results;
   const report = useMemo(() => calculateTabletReport(
-    reportResults,
+    state.results,
     selectedGroup.wordIds.length,
     reviewDirect ? REVIEW_STARTED_AT : state.sessionStartedAt,
     enteredAtMs,
-  ), [enteredAtMs, reportResults, reviewDirect, selectedGroup.wordIds.length, state.sessionStartedAt]);
+  ), [enteredAtMs, reviewDirect, selectedGroup.wordIds.length, state.results, state.sessionStartedAt]);
 
   return (
     <section className="standard-screen result-screen tablet-report-screen" aria-labelledby="tablet-report-title">
@@ -607,7 +638,7 @@ function TabletReportScreen({ state, reviewDirect, navigate }: {
           <h1 id="tablet-report-title">本组学习报告</h1>
           <p>结果仅来自本机演示作答，不连接真实账号或后端报表。</p>
         </div>
-        {reviewDirect ? <p className="mock-note tablet-mock-disclosure" data-testid="review-fixture-notice"><InfoCircledIcon />评审只读 Fixture · 30 词全部正确 · 不写入学习进度</p> : null}
+        {reviewDirect ? <p className="mock-note tablet-mock-disclosure" data-testid="review-fixture-notice"><InfoCircledIcon />评审隔离 Fixture · 30 词全部正确 · 不写入业务学习进度</p> : null}
       </div>
 
       <dl className="tablet-report-context" aria-label="本地课程信息">
@@ -650,7 +681,7 @@ function TabletReportScreen({ state, reviewDirect, navigate }: {
         <span><RocketIcon />教练评语 · 本地规则</span>
         <p data-testid="report-coach-comment">{report.coachComment}</p>
       </div>
-      <PrimaryButton onClick={() => navigate('UI-19')}>完成并返回今日</PrimaryButton>
+      <PrimaryButton onClick={() => { dispatch({ type: 'ACKNOWLEDGE_REPORT' }); navigate('UI-19'); }}>完成并返回今日</PrimaryButton>
     </section>
   );
 }
@@ -693,9 +724,7 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, revi
     return createBrowserMockSpeechRecognizer();
   }, [mockSpeechScenario]);
   const routeWithinChallenge = reviewDirect ? reviewNavigate : navigate;
-  const challengeState = reviewDirect
-    ? (uiId === 'UI-17' ? REVIEW_UI17_STATE : REVIEW_UI09_STATE)
-    : state;
+  const challengeState = state;
   const stateActiveWord = TABLET_GROUP_WORDS.find((word) => word.id === challengeState.activeWordId);
   const displayedActiveWordId = instantFeedback && attemptedWordIdRef.current
     ? attemptedWordIdRef.current
@@ -745,7 +774,7 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, revi
   }, [mockAudioBlocked]);
 
   const beginAnswer = useCallback(async () => {
-    if (answeringRef.current || reviewDirect || uiId !== 'UI-09' || !stateActiveWord) return;
+    if (answeringRef.current || uiId !== 'UI-09' || !stateActiveWord) return;
 
     clearPendingWork();
     answeringRef.current = true;
@@ -807,10 +836,10 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, revi
       console.error('Offline speech Mock failed.', error);
       setSpeechStatus('unavailable');
     }
-  }, [clearPendingWork, dispatch, playLocalCue, recognizer, reviewDirect, routeWithinChallenge, stateActiveWord, uiId]);
+  }, [clearPendingWork, dispatch, playLocalCue, recognizer, routeWithinChallenge, stateActiveWord, uiId]);
 
   const revealWord = useCallback(() => {
-    if (answeringRef.current || reviewDirect || uiId !== 'UI-09' || !stateActiveWord) return;
+    if (answeringRef.current || uiId !== 'UI-09' || !stateActiveWord) return;
     clearPendingWork();
     answeringRef.current = true;
     dispatch({
@@ -820,10 +849,10 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, revi
     });
     answeringRef.current = false;
     routeWithinChallenge('UI-17');
-  }, [clearPendingWork, dispatch, reviewDirect, routeWithinChallenge, stateActiveWord, uiId]);
+  }, [clearPendingWork, dispatch, routeWithinChallenge, stateActiveWord, uiId]);
 
   if (uiId === 'UI-18') {
-    return <TabletReportScreen state={state} reviewDirect={reviewDirect} navigate={routeWithinChallenge} />;
+    return <TabletReportScreen state={state} dispatch={dispatch} reviewDirect={reviewDirect} navigate={routeWithinChallenge} />;
   }
 
   if (uiId === 'UI-17') {
@@ -840,17 +869,13 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, revi
     };
     const nextWord = () => {
       keyboard.hide();
-      if (reviewDirect) {
-        reviewNavigate('UI-09');
-        return;
-      }
       navigate(state.levelComplete ? 'UI-18' : 'UI-09');
     };
 
     return (
       <section className="challenge-screen tablet-standard-answer">
         <AppHeader uiId={uiId} title="标准答案" inverse onBack={() => routeWithinChallenge('UI-09')} />
-        {reviewDirect ? <p className="mock-note tablet-mock-disclosure" data-testid="review-fixture-notice"><InfoCircledIcon />评审只读 Fixture · 不写入学习进度</p> : null}
+        {reviewDirect ? <p className="mock-note tablet-mock-disclosure" data-testid="review-fixture-notice"><InfoCircledIcon />评审隔离 Fixture · 不写入业务学习进度</p> : null}
         {qaMockLabels.length > 0 ? <p className="tablet-qa-mock"><InfoCircledIcon />QA Mock · {qaMockLabels.join(' · ')}</p> : null}
         {completedWord && completedResult ? (
           <article className="tablet-standard-card">
@@ -888,7 +913,7 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, revi
     return (
       <section className="challenge-screen tablet-answer-screen">
         <AppHeader uiId={uiId} title="离线语音作答" inverse onBack={back} />
-        {reviewDirect ? <p className="mock-note tablet-mock-disclosure" data-testid="review-fixture-notice"><InfoCircledIcon />评审只读 Fixture · 不写入学习进度</p> : null}
+        {reviewDirect ? <p className="mock-note tablet-mock-disclosure" data-testid="review-fixture-notice"><InfoCircledIcon />评审隔离 Fixture · 不写入业务学习进度</p> : null}
         <div className="tablet-challenge-heading">
           <div><p className="eyebrow">{GRADE8_UNIT1_GROUP1.unitTitle} · 第1组</p><h1>离线语音模拟</h1></div>
           <strong>{Math.max(1, displayedIndex + 1)} / {TABLET_GROUP_WORDS.length}</strong>
@@ -921,8 +946,8 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, revi
           {speechStatus === 'no-speech' ? <p className="tablet-answer-alert" role="alert">未听到有效作答，请重试。</p> : null}
           {speechStatus === 'unavailable' ? <p className="tablet-answer-alert" role="alert">评审数据不可用，请联系老师。</p> : null}
           <div className="tablet-answer-actions">
-            <button className="primary-button" type="button" disabled={reviewDirect || answerBusy || !stateActiveWord} onClick={() => { void beginAnswer(); }}>作答</button>
-            <button className="outline-button" type="button" disabled={reviewDirect || answerBusy || !stateActiveWord} onClick={revealWord}>不会</button>
+            <button className="primary-button" type="button" disabled={answerBusy || !stateActiveWord} onClick={() => { void beginAnswer(); }}>作答</button>
+            <button className="outline-button" type="button" disabled={answerBusy || !stateActiveWord} onClick={revealWord}>不会</button>
           </div>
         </div>
       </section>
@@ -1018,9 +1043,9 @@ function GlobalScreens({ uiId, state, dispatch, navigate, openInstallSheet, revi
   }, [errorMode]);
   const header = <AppHeader uiId={uiId} title={TITLE_BY_ID[uiId]} onBack={() => navigate('UI-30')} />;
   if (uiId === 'UI-35') {
-    const pending = reviewDirect ? 3 : state.pendingSync;
-    const done = !reviewDirect && pending === 0;
-    return <section className="standard-screen sync-screen">{header}<div className="screen-heading compact"><p className="eyebrow">OFFLINE QUEUE · MOCK</p><h1>离线与同步中心</h1><p>队列只模拟状态变化，不连接真实云端。</p></div><div className={`sync-summary${done ? ' is-done' : ''}`}><span>{done ? <CheckCircledIcon /> : <ReloadIcon />}</span><div><strong>{reviewDirect ? '评审样例 · 3 个待同步' : done ? '演示队列已清空' : `${pending} 个待同步`}</strong><small>{reviewDirect ? '只读 fixture，不写入业务队列' : done ? '本地重试状态已完成' : '等待恢复连接后手动重试'}</small></div></div>{!done ? <div className="sync-events"><div><PaperPlaneIcon /><span><strong>作答记录</strong><small>range · Correct</small></span><em>待同步</em></div><div><GearIcon /><span><strong>学习设置</strong><small>每天 10 词</small></span><em>待同步</em></div><div><BookmarkIcon /><span><strong>词单变更</strong><small>旅行必备词</small></span><em>待同步</em></div></div> : <div className="empty-inline"><CheckIcon /><strong>没有待处理事件</strong><p>这只是本地 Mock 成功状态。</p></div>}{reviewDirect ? <button className="outline-button" type="button" disabled>评审样例只读</button> : <PrimaryButton disabled={done} onClick={() => dispatch({ type: 'RETRY_SYNC' })}>重试全部同步</PrimaryButton>}<p className="mock-note"><InfoCircledIcon />不会发送网络请求，也不代表实时同步成功</p></section>;
+    const pending = state.pendingSync;
+    const done = pending === 0;
+    return <section className="standard-screen sync-screen">{header}<div className="screen-heading compact"><p className="eyebrow">OFFLINE QUEUE · MOCK</p><h1>离线与同步中心</h1><p>队列只模拟状态变化，不连接真实云端。</p></div><div className={`sync-summary${done ? ' is-done' : ''}`}><span>{done ? <CheckCircledIcon /> : <ReloadIcon />}</span><div><strong>{done ? '演示队列已清空' : reviewDirect ? `评审样例 · ${pending} 个待同步` : `${pending} 个待同步`}</strong><small>{done ? '本地重试状态已完成' : reviewDirect ? '独立 fixture，不写入业务队列' : '等待恢复连接后手动重试'}</small></div></div>{!done ? <div className="sync-events"><div><PaperPlaneIcon /><span><strong>作答记录</strong><small>range · Correct</small></span><em>待同步</em></div><div><GearIcon /><span><strong>学习设置</strong><small>学习组 · {GROUP_WORD_COUNT} 词</small></span><em>待同步</em></div><div><BookmarkIcon /><span><strong>词单变更</strong><small>旅行必备词</small></span><em>待同步</em></div></div> : <div className="empty-inline"><CheckIcon /><strong>没有待处理事件</strong><p>这只是本地 Mock 成功状态。</p></div>}<PrimaryButton disabled={done} onClick={() => dispatch({ type: 'RETRY_SYNC' })}>重试全部同步</PrimaryButton><p className="mock-note"><InfoCircledIcon />不会发送网络请求，也不代表实时同步成功</p></section>;
   }
   if (uiId === 'UI-36') return <section className="standard-screen install-screen">{header}<div className="install-hero"><span><DownloadIcon /></span><p className="eyebrow">PWA GUIDE</p><h1>安装到主屏幕</h1><p>查看对应平台的标准操作。按钮不会触发真实安装。</p></div><div className="platform-guides"><div><strong><MobileIcon />iPhone / iPad</strong><ol><li>使用 Safari 打开页面</li><li>点击浏览器“分享”</li><li>选择“添加到主屏幕”</li></ol></div><div><strong><GlobeIcon />Android</strong><ol><li>使用 Chrome 打开页面</li><li>打开浏览器菜单</li><li>选择“安装应用”</li></ol></div></div><PrimaryButton onClick={openInstallSheet}><DownloadIcon />查看安装提示</PrimaryButton><p className="mock-note"><InfoCircledIcon />演示不检查 manifest，也不触发真实 PWA 安装</p></section>;
   const errorContent = errorMode === 'empty'
@@ -1041,6 +1066,12 @@ export default function Prototype() {
   const [initialCustom] = useState(() => loadCustomUiState());
   const [initialSnapshot] = useState(() => loadDemoStateSnapshot(createInitialState()));
   const [state, dispatch] = useReducer(demoReducer, initialSnapshot.state);
+  const [reviewState, reviewDispatch] = useReducer(
+    reviewReducer,
+    undefined,
+    () => createReviewState(),
+  );
+  const [initialReviewCustom] = useState(() => createReviewCustomFixture());
   const [currentUiId, setCurrentUiId] = useState<UiId>(() => getResumeScreen(initialSnapshot.state));
   const [reviewDirect, setReviewDirect] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(() => new URLSearchParams(window.location.search).get('review') === '1');
@@ -1050,6 +1081,9 @@ export default function Prototype() {
   const [customListName, setCustomListName] = useState(initialCustom.state.customListName);
   const [customWords, setCustomWords] = useState<CustomWord[]>(initialCustom.state.customWords);
   const [ruleApproved, setRuleApproved] = useState(initialCustom.state.ruleApproved);
+  const [reviewCustomListName, setReviewCustomListName] = useState(initialReviewCustom.customListName);
+  const [reviewCustomWords, setReviewCustomWords] = useState<CustomWord[]>(initialReviewCustom.customWords);
+  const [reviewRuleApproved, setReviewRuleApproved] = useState(initialReviewCustom.ruleApproved);
   const [ruleSheetOpen, setRuleSheetOpen] = useState(false);
   const [installSheetOpen, setInstallSheetOpen] = useState(false);
   const [resetSheetOpen, setResetSheetOpen] = useState(false);
@@ -1067,10 +1101,32 @@ export default function Prototype() {
   const inspect: Navigate = useCallback((uiId) => {
     keyboard.hide();
     setVoicePreviewMode(false);
+    reviewDispatch({ type: 'LOAD_REVIEW_FIXTURE', uiId });
     setReviewDirect(true);
     setCurrentUiId(uiId);
   }, [keyboard]);
-  const startVoicePreview = useCallback(() => { setVoicePreviewMode(true); navigate('UI-10'); }, [navigate]);
+  const reviewNavigate: Navigate = useCallback((uiId) => {
+    keyboard.hide();
+    setReviewDirect(true);
+    setCurrentUiId(uiId);
+  }, [keyboard]);
+  const activeNavigate = reviewDirect ? reviewNavigate : navigate;
+  const activeState = reviewDirect ? reviewState : state;
+  const activeDispatch: Dispatch<DemoAction> = useCallback((action: DemoAction) => {
+    if (reviewDirect) reviewDispatch(action);
+    else dispatch(action);
+  }, [reviewDirect]);
+  const activeCustomListName = reviewDirect ? reviewCustomListName : customListName;
+  const activeSetCustomListName = reviewDirect ? setReviewCustomListName : setCustomListName;
+  const activeCustomWords = reviewDirect ? reviewCustomWords : customWords;
+  const activeSetCustomWords = reviewDirect ? setReviewCustomWords : setCustomWords;
+  const activeRuleApproved = reviewDirect ? reviewRuleApproved : ruleApproved;
+  const activeSetRuleApproved = reviewDirect ? setReviewRuleApproved : setRuleApproved;
+  const startVoicePreview = useCallback(() => {
+    setVoicePreviewMode(true);
+    if (reviewDirect) reviewNavigate('UI-10');
+    else navigate('UI-10');
+  }, [navigate, reviewDirect, reviewNavigate]);
   const finishVoicePreview = useCallback(() => setVoicePreviewMode(false), []);
   const openHelp = useCallback(() => setHelpSheetOpen(true), []);
 
@@ -1097,10 +1153,14 @@ export default function Prototype() {
   const exportPayload = useMemo(() => JSON.stringify({
     schema: 'word-quest-demo-export-v1',
     localMock: true,
-    learning: state,
-    customVocabulary: { customListName, customWords, ruleApproved },
+    learning: activeState,
+    customVocabulary: {
+      customListName: activeCustomListName,
+      customWords: activeCustomWords,
+      ruleApproved: activeRuleApproved,
+    },
     preferences: { answerFeedbackEnabled: true },
-  }, null, 2), [customListName, customWords, ruleApproved, state]);
+  }, null, 2), [activeCustomListName, activeCustomWords, activeRuleApproved, activeState]);
 
   const screen = useMemo(() => SCREEN_CATALOG.find((item) => item.uiId === currentUiId), [currentUiId]);
   const mainGroup = screen?.group ?? 'auth';
@@ -1115,15 +1175,25 @@ export default function Prototype() {
         : 'today';
 
   let content: ReactNode;
-  if (mainGroup === 'auth') content = <AuthScreens uiId={currentUiId} state={state} dispatch={dispatch} navigate={navigate} reviewDirect={reviewDirect} />;
-  else if (mainGroup === 'today') content = <TodayScreens uiId={currentUiId} state={state} dispatch={dispatch} navigate={navigate} reviewDirect={reviewDirect} reviewNavigate={inspect} />;
-  else if (mainGroup === 'learning') content = <ChallengeScreen key={reviewDirect ? currentUiId : voicePreviewMode ? 'voice-preview' : 'business'} uiId={currentUiId} state={state} dispatch={dispatch} navigate={navigate} reviewNavigate={inspect} reviewDirect={reviewDirect} voicePreviewMode={voicePreviewMode} finishVoicePreview={finishVoicePreview} />;
-  else if (mainGroup === 'vocabulary') content = <VocabularyScreens uiId={currentUiId} navigate={navigate} customListName={customListName} setCustomListName={setCustomListName} customWords={customWords} setCustomWords={setCustomWords} ruleApproved={ruleApproved} setRuleApproved={setRuleApproved} openRuleSheet={() => setRuleSheetOpen(true)} />;
-  else if (mainGroup === 'progress') content = <ProgressScreens uiId={currentUiId} navigate={navigate} />;
-  else if (mainGroup === 'settings') content = <SettingsScreens uiId={currentUiId} state={state} dispatch={dispatch} navigate={navigate} openResetSheet={() => setResetSheetOpen(true)} openExportSheet={() => { setCopyStatus('idle'); setExportSheetOpen(true); }} startVoicePreview={startVoicePreview} />;
-  else content = <GlobalScreens uiId={currentUiId} state={state} dispatch={dispatch} navigate={navigate} openInstallSheet={() => setInstallSheetOpen(true)} reviewDirect={reviewDirect} />;
+  if (mainGroup === 'auth') content = <AuthScreens uiId={currentUiId} state={activeState} dispatch={activeDispatch} navigate={activeNavigate} reviewDirect={reviewDirect} />;
+  else if (mainGroup === 'today') content = <TodayScreens uiId={currentUiId} state={activeState} dispatch={activeDispatch} navigate={activeNavigate} reviewDirect={reviewDirect} />;
+  else if (mainGroup === 'learning') content = <ChallengeScreen key={reviewDirect ? currentUiId : voicePreviewMode ? 'voice-preview' : 'business'} uiId={currentUiId} state={activeState} dispatch={activeDispatch} navigate={activeNavigate} reviewNavigate={reviewNavigate} reviewDirect={reviewDirect} voicePreviewMode={voicePreviewMode} finishVoicePreview={finishVoicePreview} />;
+  else if (mainGroup === 'vocabulary') content = <VocabularyScreens uiId={currentUiId} navigate={activeNavigate} customListName={activeCustomListName} setCustomListName={activeSetCustomListName} customWords={activeCustomWords} setCustomWords={activeSetCustomWords} ruleApproved={activeRuleApproved} setRuleApproved={activeSetRuleApproved} openRuleSheet={() => setRuleSheetOpen(true)} />;
+  else if (mainGroup === 'progress') content = <ProgressScreens uiId={currentUiId} navigate={activeNavigate} />;
+  else if (mainGroup === 'settings') content = <SettingsScreens uiId={currentUiId} state={activeState} dispatch={activeDispatch} navigate={activeNavigate} openResetSheet={() => setResetSheetOpen(true)} openExportSheet={() => { setCopyStatus('idle'); setExportSheetOpen(true); }} startVoicePreview={startVoicePreview} />;
+  else content = <GlobalScreens uiId={currentUiId} state={activeState} dispatch={activeDispatch} navigate={activeNavigate} openInstallSheet={() => setInstallSheetOpen(true)} reviewDirect={reviewDirect} />;
 
   const resetDemo = () => {
+    if (reviewDirect) {
+      const fixture = createReviewCustomFixture();
+      reviewDispatch({ type: 'LOAD_REVIEW_FIXTURE', uiId: 'UI-02' });
+      setReviewCustomListName(fixture.customListName);
+      setReviewCustomWords(fixture.customWords);
+      setReviewRuleApproved(fixture.ruleApproved);
+      setResetSheetOpen(false);
+      reviewNavigate('UI-02');
+      return;
+    }
     const demoCleared = clearDemoState();
     const customCleared = clearCustomUiState();
     dispatch({ type: 'RESET' });
@@ -1144,11 +1214,11 @@ export default function Prototype() {
           {content}
         </main>
       </MobileScroll>
-      {showBottomPadding && !isKeyboardVisible ? <BottomNav active={bottomNavActive} navigate={navigate} /> : null}
+      {showBottomPadding && !isKeyboardVisible ? <BottomNav active={bottomNavActive} navigate={activeNavigate} /> : null}
       {isKeyboardVisible ? <TabletKeyboardSurface height={bottomInset} onDismiss={keyboard.hide} /> : null}
       <ReviewNavigator currentUiId={currentUiId} open={reviewOpen} setOpen={setReviewOpen} inspect={inspect} />
       <TabletBottomSheet open={ruleSheetOpen} onOpenChange={setRuleSheetOpen} title="规则审核" description="确定性本地规则，不连接 AI。">
-        <div className="sheet-review"><div><small>标准义</small><strong>勇敢的</strong></div><div><small>可接受表达</small><strong>有勇气的 | 无畏的</strong></div><div><small>冲突概念</small><strong>鲁莽的 | 害怕的</strong></div><button className="primary-button" type="button" onClick={() => { setRuleApproved(true); setRuleSheetOpen(false); }}>批准规则</button></div>
+        <div className="sheet-review"><div><small>标准义</small><strong>勇敢的</strong></div><div><small>可接受表达</small><strong>有勇气的 | 无畏的</strong></div><div><small>冲突概念</small><strong>鲁莽的 | 害怕的</strong></div><button className="primary-button" type="button" onClick={() => { activeSetRuleApproved(true); setRuleSheetOpen(false); }}>批准规则</button></div>
       </TabletBottomSheet>
       <TabletBottomSheet open={installSheetOpen} onOpenChange={setInstallSheetOpen} title="安装提示" description="平台入口演示，不会触发真实 PWA 安装。">
         <div className="sheet-review install-sheet"><DownloadIcon /><h3>选择浏览器菜单中的安装入口</h3><p>iOS 使用“添加到主屏幕”；Android 使用“安装应用”。</p><button className="primary-button" type="button" onClick={() => setInstallSheetOpen(false)}>我知道了</button></div>

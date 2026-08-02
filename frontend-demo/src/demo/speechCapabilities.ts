@@ -6,16 +6,8 @@ export interface SpeechCapabilityCopy {
 }
 
 export const SPEECH_CAPABILITY_COPY: Record<SpeechMode, SpeechCapabilityCopy> = {
-  hybrid: {
-    label: '设备侧离线语音',
-    description: '本机中文 ASR 可用，离线时也可语音作答',
-  },
-  online: {
-    label: '在线云端语音',
-    description: '需联网；离线时自动降级为中文文字作答',
-  },
   offline: {
-    label: '离线文字模式',
-    description: '设备 ASR 不可用，仅使用中文文字作答',
+    label: '设备侧离线语音',
+    description: '正式版由 sherpa-onnx 设备侧离线识别；浏览器评审版为确定性 Mock，不请求麦克风或网络。',
   },
 };

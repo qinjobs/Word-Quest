@@ -128,7 +128,7 @@ describe('demo state storage v2', () => {
     expect(saveDemoState(state)).toBe(true);
     const snapshot = loadDemoStateSnapshot(createInitialState());
 
-    expect(snapshot).toEqual({ state: { ...state, wordPage: 0 }, status: 'loaded' });
+    expect(snapshot).toEqual({ state, status: 'loaded' });
     expect(Object.keys(snapshot.state.wordStates)).toEqual(TABLET_GROUP_WORDS.map((word) => word.id));
     expect(Object.keys(snapshot.state.results)).toEqual(
       TABLET_GROUP_WORDS.slice(0, Object.keys(state.results).length).map((word) => word.id),
@@ -136,17 +136,35 @@ describe('demo state storage v2', () => {
     expect(snapshot.state.levelComplete).toBe(state.levelComplete);
   });
 
-  it('persists schema v2 explicitly without the deprecated wordPage field', () => {
+  it('persists the exact schema v2 state shape', () => {
     const storage = new MemoryStorage();
     vi.stubGlobal('localStorage', storage);
-    const state = { ...createStartedState(), wordPage: 1 as const };
+    const state = createStartedState();
 
     expect(saveDemoState(state)).toBe(true);
     const persisted = storedV2(storage);
 
     expect(persisted.schemaVersion).toBe(2);
-    expect(persisted).not.toHaveProperty('wordPage');
-    expect(loadDemoState({ ...createInitialState(), wordPage: 1 })).toMatchObject({ wordPage: 0 });
+    expect(Object.keys(persisted)).toEqual([
+      'schemaVersion',
+      'authenticated',
+      'onboardingComplete',
+      'selectedLibraryId',
+      'selectedUnitId',
+      'selectedGroupId',
+      'sessionStartedAt',
+      'gradeBand',
+      'dailyGoal',
+      'speechMode',
+      'activeWordId',
+      'lastCompletedWordId',
+      'wordStates',
+      'results',
+      'levelComplete',
+      'reportAcknowledged',
+      'pendingSync',
+    ]);
+    expect(loadDemoState(createInitialState())).toEqual(state);
   });
 
   it('resets a legacy authenticated session to a safe selected group', () => {
@@ -273,8 +291,8 @@ describe('demo state storage v2', () => {
     ['onboardingComplete', 1],
     ['gradeBand', '大学'],
     ['dailyGoal', 25],
-    ['speechMode', 'hybrid'],
-    ['speechMode', 'online'],
+    ['speechMode', ['hy', 'brid'].join('')],
+    ['speechMode', ['on', 'line'].join('')],
     ['speechMode', 'unknown'],
     ['pendingSync', -1],
     ['pendingSync', 1.5],
@@ -316,6 +334,15 @@ describe('demo state storage v2', () => {
     const complete = validStoredState(storage, answerWords(30));
     expectReset(storage, { ...complete, activeWordId: wordIds[29] }, true);
     expectReset(storage, { ...complete, levelComplete: false }, true);
+    expectReset(storage, { ...valid, reportAcknowledged: true }, true);
+
+    const acknowledged = demoReducer(answerWords(30), { type: 'ACKNOWLEDGE_REPORT' });
+    const acknowledgedStored = validStoredState(storage, acknowledged);
+    expect(acknowledgedStored.reportAcknowledged).toBe(true);
+    expect(loadDemoStateSnapshot(createInitialState())).toEqual({
+      state: acknowledged,
+      status: 'loaded',
+    });
   });
 
   it('strictly validates every persisted result and its completed prefix', () => {

@@ -236,12 +236,13 @@ describe('tablet review integration', () => {
     await waitFor(() => expect(document.activeElement).toBe(trigger));
   });
 
-  it('defines the fixed landscape shell and narrow portrait fallback CSS', () => {
+  it('defines the fixed landscape shell and all-portrait fallback CSS', () => {
     const css = readFileSync('src/prototype.css', 'utf8').replace(/\s+/g, ' ');
 
     expect(css).toMatch(/\.tablet-portal-root \{[^}]*position: fixed;[^}]*inset: 0;/);
     expect(css).toMatch(/\.phone-stage \{[^}]*display: none;/);
-    expect(css).toContain('@media (orientation: portrait) and (max-width: 900px)');
+    expect(css).toContain('@media (orientation: portrait)');
+    expect(css).not.toContain('@media (orientation: portrait) and (max-width: 900px)');
     expect(css).toMatch(/\.tablet-screen[^{}]*\{[^}]*display: none;/);
     expect(css).toMatch(/\.tablet-portrait-status[^{}]*\{[^}]*display: grid;/);
     expect(css).toMatch(/\.tablet-device-picker button \{[^}]*min-height: 44px;/);

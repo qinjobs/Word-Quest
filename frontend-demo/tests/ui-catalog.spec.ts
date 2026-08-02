@@ -1,6 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { SCREEN_CATALOG } from '../src/demo/mockData';
 
+test.use({ viewport: { width: 1366, height: 900 } });
+
 const DEVICES = [
   { id: 'ipad-landscape', label: 'iPad Landscape', platform: 'ios', width: 1180, height: 820 },
   { id: 'android-tablet', label: 'Android Tablet', platform: 'android', width: 1280, height: 800 },
