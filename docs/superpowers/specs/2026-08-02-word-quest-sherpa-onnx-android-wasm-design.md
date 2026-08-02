@@ -301,7 +301,7 @@ Web 资源使用不可变版本路径：
 
 1. 检测 WASM SIMD、AudioWorklet、Worker、Cache Storage 和麦克风 API；
 2. 调用 navigator.storage.estimate 检查空间；
-3. 选择 SIMD 或兼容构建；
+3. 验证 WASM SIMD；探测失败时返回 PLATFORM_UNSUPPORTED，不加载模型；
 4. 下载 WASM 与模型并显示进度；
 5. 执行 SHA-256；
 6. 写入版本化 Cache Storage；
