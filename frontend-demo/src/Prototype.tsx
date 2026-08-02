@@ -40,6 +40,7 @@ import {
 } from '@radix-ui/react-icons';
 import {
   type Dispatch,
+  type FormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   createContext,
@@ -243,7 +244,7 @@ function ReviewNavigator({ currentUiId, open, setOpen, inspect }: {
   );
 }
 
-function Field({ id, label, value, onChange, placeholder, inputMode, maxLength, type = 'text', onKeyDown }: {
+function Field({ id, label, value, onChange, placeholder, inputMode, maxLength, type = 'text', onKeyDown, autoComplete }: {
   id: string;
   label: string;
   value: string;
@@ -253,6 +254,7 @@ function Field({ id, label, value, onChange, placeholder, inputMode, maxLength, 
   maxLength?: number;
   type?: 'text' | 'password';
   onKeyDown?: (event: ReactKeyboardEvent<HTMLInputElement>) => void;
+  autoComplete?: 'username' | 'current-password';
 }) {
   return (
     <label className="field" htmlFor={id}>
@@ -265,6 +267,7 @@ function Field({ id, label, value, onChange, placeholder, inputMode, maxLength, 
         maxLength={maxLength}
         type={type}
         onKeyDown={onKeyDown}
+        autoComplete={autoComplete}
         onChange={(event) => onChange(event.currentTarget.value)}
       />
     </label>
@@ -328,22 +331,23 @@ function AuthScreens({ uiId, state, dispatch, navigate, reviewDirect }: {
       dispatch({ type: 'AUTHENTICATE' });
       navigate('UI-04');
     };
-    const submitOnEnter = (event: ReactKeyboardEvent<HTMLInputElement>) => {
-      if (event.key !== 'Enter') return;
+    const submitLogin = (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault();
       login();
     };
     return (
-      <section className="auth-screen tablet-login-screen tablet-login-layout">
+      <section className="auth-screen tablet-login-screen">
         <AppHeader uiId={uiId} title="账号登录" />
-        <div className="auth-intro tablet-login-intro"><span className="brand-mark"><ReaderIcon /></span><p className="eyebrow">联赢智学</p><h1>欢迎来到联赢智学</h1><p>把每个词，学得更扎实</p></div>
-        <div className="tablet-login-form">
-          <Field id="account" label="账号" value={account} onChange={setAccount} placeholder="student01" inputMode="text" type="text" onKeyDown={submitOnEnter} />
-          <Field id="password" label="密码" value={password} onChange={setPassword} placeholder="请输入密码" inputMode="text" type="password" onKeyDown={submitOnEnter} />
-        </div>
-        {error ? <p className="inline-error" role="alert"><ExclamationTriangleIcon />{error}</p> : null}
-        <PrimaryButton onClick={login}>登录</PrimaryButton>
-        <p className="mock-note"><LockClosedIcon />本地固定演示账号：student01 / 123456</p>
+        <form className="tablet-login-layout" onSubmit={submitLogin}>
+          <div className="auth-intro tablet-login-intro"><span className="brand-mark"><ReaderIcon /></span><p className="eyebrow">联赢智学</p><h1>欢迎来到联赢智学</h1><p>把每个词，学得更扎实</p></div>
+          <div className="tablet-login-form">
+            <Field id="account" label="账号" value={account} onChange={(value) => { setAccount(value); setError(''); }} placeholder="student01" inputMode="text" type="text" autoComplete="username" />
+            <Field id="password" label="密码" value={password} onChange={(value) => { setPassword(value); setError(''); }} placeholder="请输入密码" inputMode="text" type="password" autoComplete="current-password" />
+          </div>
+          {error ? <p className="inline-error" role="alert"><ExclamationTriangleIcon />{error}</p> : null}
+          <button className="primary-button" type="submit">登录</button>
+          <p className="mock-note"><LockClosedIcon />本地固定演示账号：student01 / 123456</p>
+        </form>
       </section>
     );
   }
@@ -412,29 +416,54 @@ function KeyboardIcon() {
   return <FileTextIcon />;
 }
 
-function TodayScreens({ uiId, state, dispatch, navigate }: {
+function TodayScreens({ uiId, state, dispatch, navigate, reviewDirect, reviewNavigate }: {
   uiId: UiId;
   state: DemoState;
   dispatch: Dispatch<DemoAction>;
   navigate: Navigate;
+  reviewDirect: boolean;
+  reviewNavigate: Navigate;
 }) {
+  const selectedLibrary = TABLET_LIBRARIES.find((library) => library.id === state.selectedLibraryId);
+
+  useEffect(() => {
+    if (uiId === 'UI-08' && !reviewDirect && !selectedLibrary) navigate('UI-04');
+  }, [navigate, reviewDirect, selectedLibrary, uiId]);
+
   if (uiId === 'UI-08') {
-    const selectedLibrary = TABLET_LIBRARIES.find((library) => library.id === state.selectedLibraryId)
-      ?? TABLET_LIBRARIES[0];
+    const previewLibrary = reviewDirect ? TABLET_LIBRARIES[0] : selectedLibrary;
+    if (!previewLibrary) {
+      return (
+        <section className="standard-screen level-preview tablet-group-preview">
+          <AppHeader uiId={uiId} title="30词学习组预览" />
+          <div className="status-line" role="status"><UpdateIcon className="spin" /><span>未选择词库，正在返回词库选择。</span></div>
+        </section>
+      );
+    }
     const startGroup = () => {
+      if (reviewDirect) {
+        reviewNavigate('UI-09');
+        return;
+      }
+      if (!selectedLibrary) {
+        navigate('UI-04');
+        return;
+      }
       dispatch({ type: 'START_GROUP', startedAt: new Date().toISOString() });
       navigate('UI-09');
     };
+    const backToLibraries = () => (reviewDirect ? reviewNavigate('UI-04') : navigate('UI-04'));
     return (
       <section className="standard-screen level-preview tablet-group-preview">
-        <AppHeader uiId={uiId} title="30词学习组预览" onBack={() => navigate('UI-04')} />
+        <AppHeader uiId={uiId} title="30词学习组预览" onBack={backToLibraries} />
+        {reviewDirect ? <p className="mock-note tablet-mock-disclosure" data-testid="review-fixture-notice"><InfoCircledIcon />评审只读 Fixture · 不写入学习进度</p> : null}
         <div className="tablet-preview-heading">
-          <div className="selected-library-card"><span><ReaderIcon /></span><div><small>已选词库</small><strong>{selectedLibrary.name}</strong><p>{selectedLibrary.sourceLabel} · {selectedLibrary.totalWords} 词</p></div><CheckCircledIcon /></div>
+          <div className="selected-library-card"><span><ReaderIcon /></span><div><small>{reviewDirect ? '只读词库 Fixture' : '已选词库'}</small><strong>{previewLibrary.name}</strong><p>{previewLibrary.sourceLabel} · {previewLibrary.totalWords} 词</p></div><CheckCircledIcon /></div>
           <div className="preview-title"><p className="eyebrow">UNIT 1 · GROUP 1</p><h1>{GRADE8_UNIT1_GROUP1.unitTitle}</h1><div><span>第1组</span><span>30 个待学词</span></div><p>第1单元中的第1个学习组</p></div>
         </div>
         <div className="word-preview-list tablet-word-preview tablet-preview-grid" aria-label="30 词预览">{TABLET_GROUP_WORDS.map((word, index) => <span data-testid="preview-word" key={word.id}><small>{String(index + 1).padStart(2, '0')}</small><strong>{word.lemma}</strong></span>)}</div>
-        {selectedLibrary.mockOnly ? <p className="mock-note tablet-mock-disclosure"><InfoCircledIcon />本地 Mock：暂用八年级上册第1组演示，完整词库尚未导入</p> : null}
-        <div className="tablet-preview-actions"><button className="outline-button" type="button" onClick={() => navigate('UI-04')}>返回重选</button><PrimaryButton onClick={startGroup}><PlayIcon />开始第1组</PrimaryButton></div>
+        {previewLibrary.mockOnly ? <p className="mock-note tablet-mock-disclosure"><InfoCircledIcon />本地 Mock：暂用八年级上册第1组演示，完整词库尚未导入</p> : null}
+        <div className="tablet-preview-actions"><button className="outline-button" type="button" onClick={backToLibraries}>返回重选</button><PrimaryButton onClick={startGroup}><PlayIcon />开始第1组</PrimaryButton></div>
       </section>
     );
   }
@@ -699,6 +728,7 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, revi
   return (
     <section className="challenge-screen">
       <AppHeader uiId={uiId} title={TITLE_BY_ID[uiId] || challengeTitle} inverse onBack={() => exitChallengeFlow('UI-08')} />
+      {reviewDirect ? <p className="mock-note tablet-mock-disclosure" data-testid="review-fixture-notice"><InfoCircledIcon />评审只读 Fixture · 不写入学习进度</p> : null}
       <div className="challenge-meta"><div><p>本关 10 词</p><h1>{challengeTitle}</h1></div><span>{Object.keys(challengeState.results).length} / 10</span></div>
       <div className="page-progress"><span style={{ width: `${Math.max(5, Object.keys(challengeState.results).length * 10)}%` }} /></div>
       <div className="word-stack">
@@ -918,7 +948,7 @@ export default function Prototype() {
 
   let content: ReactNode;
   if (mainGroup === 'auth') content = <AuthScreens uiId={currentUiId} state={state} dispatch={dispatch} navigate={navigate} reviewDirect={reviewDirect} />;
-  else if (mainGroup === 'today') content = <TodayScreens uiId={currentUiId} state={state} dispatch={dispatch} navigate={navigate} />;
+  else if (mainGroup === 'today') content = <TodayScreens uiId={currentUiId} state={state} dispatch={dispatch} navigate={navigate} reviewDirect={reviewDirect} reviewNavigate={inspect} />;
   else if (mainGroup === 'learning') content = <ChallengeScreen key={reviewDirect ? currentUiId : voicePreviewMode ? 'voice-preview' : 'business'} uiId={currentUiId} state={state} dispatch={dispatch} navigate={navigate} reviewNavigate={inspect} reviewDirect={reviewDirect} feedbackEnabled={feedbackEnabled} voicePreviewMode={voicePreviewMode} finishVoicePreview={finishVoicePreview} />;
   else if (mainGroup === 'vocabulary') content = <VocabularyScreens uiId={currentUiId} navigate={navigate} customListName={customListName} setCustomListName={setCustomListName} customWords={customWords} setCustomWords={setCustomWords} ruleApproved={ruleApproved} setRuleApproved={setRuleApproved} openRuleSheet={() => setRuleSheetOpen(true)} />;
   else if (mainGroup === 'progress') content = <ProgressScreens uiId={currentUiId} navigate={navigate} />;

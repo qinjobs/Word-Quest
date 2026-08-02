@@ -408,7 +408,11 @@ h2 {
 
 .tablet-login-layout {
   display: flex;
+  width: 100%;
+  flex: 1;
+  flex-direction: column;
   align-items: center;
+  gap: 18px;
   background:
     radial-gradient(circle at 78% 28%, rgba(54, 212, 122, 0.12), transparent 26%),
     var(--paper);
@@ -420,7 +424,7 @@ h2 {
 
 .tablet-login-intro,
 .tablet-login-form,
-.tablet-login-screen > :is(.inline-error, .primary-button, .mock-note) {
+.tablet-login-layout > :is(.inline-error, .primary-button, .mock-note) {
   width: min(560px, 100%);
 }
 
@@ -440,7 +444,7 @@ h2 {
   gap: 16px;
 }
 
-.tablet-login-screen > .primary-button {
+.tablet-login-layout > .primary-button {
   min-height: 52px;
 }
 

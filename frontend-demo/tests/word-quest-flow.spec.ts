@@ -1,7 +1,16 @@
 import { expect, test } from '@playwright/test';
 
 test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => window.localStorage.clear());
+  await page.addInitScript(() => {
+    window.localStorage.clear();
+    const instrumentedWindow = window as typeof window & { demoLearningStorageWrites: number };
+    instrumentedWindow.demoLearningStorageWrites = 0;
+    const originalSetItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function setItem(key, value) {
+      if (key === 'word-quest-demo-state-v2') instrumentedWindow.demoLearningStorageWrites += 1;
+      originalSetItem.call(this, key, value);
+    };
+  });
 });
 
 test('student01 logs in, selects the grade 8 library, previews 30 words, and starts group 1', async ({ page }) => {
@@ -17,13 +26,18 @@ test('student01 logs in, selects the grade 8 library, previews 30 words, and sta
 
   const account = page.getByLabel('账号');
   const password = page.getByLabel('密码');
+  const loginForm = page.locator('form.tablet-login-layout');
+  await expect(loginForm).toHaveCount(1);
   await expect(account).toHaveAttribute('type', 'text');
+  await expect(account).toHaveAttribute('autocomplete', 'username');
   await expect(password).toHaveAttribute('type', 'password');
+  await expect(password).toHaveAttribute('autocomplete', 'current-password');
   await account.fill('student01');
   await password.fill('123456');
   const login = page.getByRole('button', { name: '登录', exact: true });
+  await expect(login).toHaveAttribute('type', 'submit');
   await expect.poll(async () => (await login.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
-  await login.click();
+  await password.press('Enter');
 
   await expect(page.getByTestId('current-ui-id')).toHaveText('UI-04');
   await expect(page.getByRole('heading', { name: '你需要学习哪一个词库？' })).toBeVisible();
@@ -67,5 +81,48 @@ test('invalid password is rejected on the review route and Enter submits the log
   await page.getByLabel('密码').press('Enter');
 
   await expect(page.getByRole('alert')).toHaveText('账号或密码错误。');
+  await page.getByLabel('密码').fill('still-wrong');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.getByLabel('密码').press('Enter');
+  await expect(page.getByRole('alert')).toHaveText('账号或密码错误。');
+  await page.getByLabel('账号').fill('student02');
+  await expect(page.getByRole('alert')).toHaveCount(0);
   await expect(page.getByTestId('current-ui-id')).toHaveText('UI-02');
+});
+
+test('review UI-08 starts the read-only grade 8 fixture without writing learning state', async ({ page }) => {
+  await page.goto('/?review=1');
+  await page.getByRole('button', { name: /^UI-08/ }).click();
+
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-08');
+  await expect(page.getByTestId('review-fixture-notice')).toContainText('评审只读 Fixture');
+  await expect(page.getByText('八年级上册英语单词', { exact: true })).toBeVisible();
+  const before = await page.evaluate(() => ({
+    snapshot: localStorage.getItem('word-quest-demo-state-v2'),
+    writes: (window as typeof window & { demoLearningStorageWrites: number }).demoLearningStorageWrites,
+  }));
+
+  await page.getByRole('button', { name: '开始第1组' }).click();
+
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-09');
+  await expect(page.getByTestId('review-fixture-notice')).toContainText('评审只读 Fixture');
+  await expect(page.locator('.word-row--active')).toContainText('dinosaur');
+  const after = await page.evaluate(() => ({
+    snapshot: localStorage.getItem('word-quest-demo-state-v2'),
+    writes: (window as typeof window & { demoLearningStorageWrites: number }).demoLearningStorageWrites,
+  }));
+  expect(after).toEqual(before);
+});
+
+test('normal UI-08 access without a library selection returns to UI-04', async ({ page }) => {
+  await page.goto('/?review=1');
+  await page.getByRole('button', { name: /^UI-07/ }).click();
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-07');
+
+  await page.getByRole('button', { name: '今日', exact: true }).click();
+  await page.getByRole('button', { name: /开始闯关/ }).click();
+
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-04');
+  await expect(page.getByRole('heading', { name: '你需要学习哪一个词库？' })).toBeVisible();
+  await expect(page.getByText('已选词库')).toHaveCount(0);
 });
