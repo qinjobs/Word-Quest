@@ -1,44 +1,57 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 
-const FIRST_PAGE_ANSWERS = ['范围', '偏见', '预测', '福利', '大蒜'];
-const SECOND_PAGE_ANSWERS = ['好奇的', '旅程', '保护', '古代的', '改善'];
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => window.localStorage.clear());
+});
 
-async function answerCurrentPage(page: Page, answers: string[]) {
-  for (const answer of answers) {
-    await page.getByRole('button', { name: '文字作答' }).click();
-    const field = page.getByLabel('中文词义');
-    await field.fill(answer);
-    await page.getByRole('button', { name: '确认答案' }).click();
-    await expect(page.getByTestId('answer-feedback')).toBeVisible();
-    await page.getByRole('button', { name: '继续' }).click();
-  }
-}
-
-test('student completes login, onboarding, and a ten-word challenge', async ({ page }) => {
+test('student01 logs in, selects the grade 8 library, previews 30 words, and starts group 1', async ({ page }) => {
   await page.goto('/');
-  await page.getByLabel('手机号').fill('13800138000');
-  await page.getByRole('button', { name: '获取验证码' }).click();
 
-  await page.getByLabel('验证码').fill('123456');
-  await page.getByRole('button', { name: '验证并继续' }).click();
-  await page.getByRole('radio', { name: '初中' }).click();
-  await page.getByRole('button', { name: '下一步' }).click();
-  await page.getByRole('radio', { name: '每天 10 词' }).click();
-  await page.getByRole('button', { name: '下一步' }).click();
-  await page.getByRole('radio', { name: '设备侧离线语音' }).click();
-  await page.getByRole('button', { name: '完成设置' }).click();
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-02');
+  await expect(page.getByRole('heading', { name: '欢迎来到联赢智学' })).toBeVisible();
+  await expect(page.getByText('把每个词，学得更扎实')).toBeVisible();
 
-  await expect(page.getByText('10 个待学')).toBeVisible();
-  await page.getByRole('button', { name: '开始闯关' }).click();
-  await expect(page.getByText('10 词 · 2 页')).toBeVisible();
-  await page.getByRole('button', { name: '进入本关' }).click();
+  const account = page.getByLabel('账号');
+  const password = page.getByLabel('密码');
+  await expect(account).toHaveAttribute('type', 'text');
+  await expect(password).toHaveAttribute('type', 'password');
+  await account.fill('student01');
+  await password.fill('123456');
+  const login = page.getByRole('button', { name: '登录', exact: true });
+  await expect.poll(async () => (await login.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  await login.click();
 
-  await expect(page.getByTestId('word-row')).toHaveCount(5);
-  await answerCurrentPage(page, FIRST_PAGE_ANSWERS);
-  await page.getByRole('button', { name: '下一页' }).click();
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-04');
+  await expect(page.getByRole('heading', { name: '你需要学习哪一个词库？' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /八年级上册英语单词/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /中小学核心种子词汇/ })).toContainText('本地 Mock');
+  await page.getByRole('button', { name: /八年级上册英语单词/ }).click();
 
-  await expect(page.getByTestId('word-row')).toHaveCount(5);
-  await answerCurrentPage(page, SECOND_PAGE_ANSWERS);
-  await expect(page.getByRole('heading', { name: '本关完成' })).toBeVisible();
-  await expect(page.getByText('10 / 10')).toBeVisible();
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-08');
+  await expect(page.getByRole('heading', { name: '八年级上册 · 第1单元' })).toBeVisible();
+  await expect(page.getByText('第1组', { exact: true })).toBeVisible();
+  await expect(page.getByText('30 个待学词')).toBeVisible();
+  await expect(page.getByText('第1单元中的第1个学习组')).toBeVisible();
+  const previewWords = page.getByTestId('preview-word');
+  await expect(previewWords).toHaveCount(30);
+  await expect(previewWords.first()).toContainText('dinosaur');
+  await expect(previewWords.last()).toContainText('schedule');
+  await page.setViewportSize({ width: 1024, height: 600 });
+  await expect(previewWords).toHaveCount(30);
+  await expect(previewWords.first().locator('xpath=..')).toHaveCSS('grid-template-columns', /\S+( \S+){5}/);
+
+  await page.getByRole('button', { name: '开始第1组' }).click();
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-09');
+});
+
+test('invalid password is rejected on the review route and Enter submits the login form', async ({ page }) => {
+  await page.goto('/?review=1');
+
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-02');
+  await page.getByLabel('账号').fill('student01');
+  await page.getByLabel('密码').fill('wrong-password');
+  await page.getByLabel('密码').press('Enter');
+
+  await expect(page.getByRole('alert')).toHaveText('账号或密码错误');
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-02');
 });
