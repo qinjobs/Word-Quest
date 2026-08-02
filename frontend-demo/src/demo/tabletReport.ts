@@ -26,10 +26,18 @@ export function calculateTabletReport(
   let correct = 0;
   let wrong = 0;
   let revealed = 0;
-  for (const result of Object.values(results)) {
+  const resultValues: readonly unknown[] = Object.values(results);
+  for (const result of resultValues) {
+    if (typeof result !== 'object'
+      || result === null
+      || !('grade' in result)
+      || (result.grade !== 'correct' && result.grade !== 'wrong' && result.grade !== 'revealed')) {
+      throw new RangeError('Report results must use correct, wrong, or revealed grades.');
+    }
+
     if (result.grade === 'correct') correct += 1;
     else if (result.grade === 'wrong') wrong += 1;
-    else if (result.grade === 'revealed') revealed += 1;
+    else revealed += 1;
   }
 
   const completed = correct + wrong + revealed;

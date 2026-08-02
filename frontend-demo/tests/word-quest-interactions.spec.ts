@@ -481,7 +481,7 @@ test('progress overview labels cumulative feedback as local mock data', async ({
   await expect(page.getByTestId('cumulative-new-learned-label')).toHaveText('新学词汇');
 });
 
-test('completing thirty words with 不会 opens the complete binary tablet report', async ({ page }) => {
+test('thirty-word report opens after completing the group with 不会', async ({ page }) => {
   test.setTimeout(60_000);
   await enterTabletChallenge(page);
 
@@ -513,7 +513,7 @@ test('completing thirty words with 不会 opens the complete binary tablet repor
   await expect(page.getByText(/两页共 10 词|本轮总数.*10/)).toHaveCount(0);
 });
 
-test('direct review UI-18 uses an immutable thirty-correct fixture', async ({ page }) => {
+test('direct report fixture is immutable and contains thirty correct results', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 600 });
   await page.goto('/?review=1');
   const before = await page.evaluate(() => JSON.stringify(Object.fromEntries(

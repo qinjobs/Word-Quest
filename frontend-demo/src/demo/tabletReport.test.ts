@@ -80,6 +80,18 @@ describe('calculateTabletReport', () => {
   });
 
   it.each([
+    ['unknown grade', { grade: 'unknown' }],
+    ['null result', null],
+    ['missing grade', {}],
+  ])('rejects a result entry with %s', (_label, invalidResult) => {
+    const results = { word: invalidResult } as unknown as Parameters<typeof calculateTabletReport>[0];
+
+    expect(() => calculateTabletReport(results, 30, null, 0)).toThrowError(
+      new RangeError('Report results must use correct, wrong, or revealed grades.'),
+    );
+  });
+
+  it.each([
     { startedAt: null, nowMs: Date.now() },
     { startedAt: 'not-a-date', nowMs: Date.now() },
     { startedAt: '2026-08-02T00:01:00.000Z', nowMs: Date.parse('2026-08-02T00:00:00.000Z') },
