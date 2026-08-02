@@ -1,181 +1,381 @@
-import { CHALLENGE_WORDS } from './mockData';
 import {
   DAILY_GOALS,
   GRADE_BANDS,
-  SPEECH_MODES,
+  demoReducer,
   type DemoState,
+  type TabletWordState,
 } from './reducer';
-import type { Grade, ScoreResult, WordState } from './types';
+import { GRADE8_UNIT1_GROUP1, TABLET_GROUP_WORDS, TABLET_LIBRARIES } from './tabletLibrary';
+import type { TabletAnswerGrade, TabletAnswerResult, TabletLibraryId } from './types';
 
-const KEY = 'word-quest-demo-state-v1';
-const LEVEL_WORDS = CHALLENGE_WORDS.slice(0, 10);
-const LEVEL_WORD_IDS = LEVEL_WORDS.map((word) => word.id);
-const WORD_STATES: WordState[] = ['unseen', 'active', 'correct', 'partial', 'wrong', 'revealed'];
-const RESULT_GRADES: Grade[] = ['correct', 'partial', 'wrong', 'revealed'];
+const KEY = 'word-quest-demo-state-v2';
+const LEGACY_KEY = 'word-quest-demo-state-v1';
+const SCHEMA_VERSION = 2;
+const WORD_IDS = TABLET_GROUP_WORDS.map((word) => word.id);
+const WORD_STATES: readonly TabletWordState[] = [
+  'unseen',
+  'active',
+  'correct',
+  'wrong',
+  'revealed',
+];
+const RESULT_GRADES: readonly TabletAnswerGrade[] = ['correct', 'wrong', 'revealed'];
+const RESULT_KEYS = [
+  'wordId',
+  'grade',
+  'answeredAt',
+  'confidence',
+  'matched',
+  'missing',
+  'feedback',
+] as const;
+const STATE_KEYS = [
+  'schemaVersion',
+  'authenticated',
+  'onboardingComplete',
+  'selectedLibraryId',
+  'selectedUnitId',
+  'selectedGroupId',
+  'sessionStartedAt',
+  'gradeBand',
+  'dailyGoal',
+  'speechMode',
+  'activeWordId',
+  'lastCompletedWordId',
+  'wordStates',
+  'results',
+  'levelComplete',
+  'pendingSync',
+] as const;
+const UTC_MILLISECOND_ISO_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
+interface PersistedDemoStateV2 {
+  schemaVersion: 2;
+  authenticated: boolean;
+  onboardingComplete: boolean;
+  selectedLibraryId: TabletLibraryId | null;
+  selectedUnitId: string | null;
+  selectedGroupId: string | null;
+  sessionStartedAt: string | null;
+  gradeBand: DemoState['gradeBand'];
+  dailyGoal: DemoState['dailyGoal'];
+  speechMode: 'offline';
+  activeWordId: string | null;
+  lastCompletedWordId: string | null;
+  wordStates: Record<string, TabletWordState>;
+  results: Record<string, TabletAnswerResult>;
+  levelComplete: boolean;
+  pendingSync: number;
+}
+
+export type DemoStateLoadStatus = 'empty' | 'loaded' | 'reset';
+
+export interface DemoStateSnapshot {
+  state: DemoState;
+  status: DemoStateLoadStatus;
+}
 
 const isRecord = (value: unknown): value is Record<string, unknown> => (
   typeof value === 'object' && value !== null && !Array.isArray(value)
 );
 
-const isWordState = (value: unknown): value is WordState => (
+const hasExactKeys = (
+  value: Record<string, unknown>,
+  expectedKeys: readonly string[],
+): boolean => {
+  const keys = Object.keys(value);
+  return keys.length === expectedKeys.length && keys.every((key) => expectedKeys.includes(key));
+};
+
+const isCanonicalTimestamp = (value: unknown): value is string => {
+  if (typeof value !== 'string' || !UTC_MILLISECOND_ISO_PATTERN.test(value)) {
+    return false;
+  }
+
+  const timestamp = new Date(value);
+  return Number.isFinite(timestamp.getTime()) && timestamp.toISOString() === value;
+};
+
+const isStringArray = (value: unknown): value is string[] => (
+  Array.isArray(value) && value.every((item) => typeof item === 'string')
+);
+
+const isTabletWordState = (value: unknown): value is TabletWordState => (
   typeof value === 'string' && WORD_STATES.some((state) => state === value)
 );
 
-const isResultGrade = (value: unknown): value is Grade => (
+const isResultGrade = (value: unknown): value is TabletAnswerGrade => (
   typeof value === 'string' && RESULT_GRADES.some((grade) => grade === value)
 );
 
 const isGradeBand = (value: unknown): value is DemoState['gradeBand'] => (
-  value === null
-  || (typeof value === 'string' && GRADE_BANDS.some((gradeBand) => gradeBand === value))
+  typeof value === 'string' && GRADE_BANDS.some((gradeBand) => gradeBand === value)
 );
 
 const isDailyGoal = (value: unknown): value is DemoState['dailyGoal'] => (
   typeof value === 'number' && DAILY_GOALS.some((dailyGoal) => dailyGoal === value)
 );
 
-const isSpeechMode = (value: unknown): value is DemoState['speechMode'] => (
-  typeof value === 'string' && SPEECH_MODES.some((mode) => mode === value)
+const isTabletLibraryId = (value: unknown): value is TabletLibraryId => (
+  typeof value === 'string' && TABLET_LIBRARIES.some((library) => library.id === value)
 );
 
-const isStringArray = (value: unknown): value is string[] => (
-  Array.isArray(value) && value.every((item) => typeof item === 'string')
-);
-
-const isScoreResult = (value: unknown): value is ScoreResult => {
-  if (!isRecord(value)) {
-    return false;
+const selectionIsValid = (value: Record<string, unknown>): boolean => {
+  const allNull = value.selectedLibraryId === null
+    && value.selectedUnitId === null
+    && value.selectedGroupId === null;
+  if (allNull) {
+    return value.sessionStartedAt === null;
   }
 
-  return isResultGrade(value.grade)
-    && typeof value.confidence === 'number'
-    && Number.isFinite(value.confidence)
-    && value.confidence >= 0
-    && value.confidence <= 1
-    && isStringArray(value.matched)
-    && isStringArray(value.missing)
-    && typeof value.feedback === 'string'
-    && value.feedback.trim().length > 0;
+  return isTabletLibraryId(value.selectedLibraryId)
+    && value.selectedUnitId === GRADE8_UNIT1_GROUP1.unitId
+    && value.selectedGroupId === GRADE8_UNIT1_GROUP1.id
+    && value.onboardingComplete === true;
 };
 
-const hasExactKeys = (value: Record<string, unknown>, expectedKeys: string[]): boolean => {
-  const keys = Object.keys(value);
-  return keys.length === expectedKeys.length && keys.every((key) => expectedKeys.includes(key));
-};
-
-const normalizeState = (value: Record<string, unknown>): DemoState | null => {
-  const wordStates = value.wordStates;
-  const results = value.results;
-
-  if (typeof value.authenticated !== 'boolean'
-    || typeof value.onboardingComplete !== 'boolean'
-    || !isGradeBand(value.gradeBand)
-    || !isDailyGoal(value.dailyGoal)
-    || !isSpeechMode(value.speechMode)
-    || !(value.wordPage === 0 || value.wordPage === 1)
-    || !(value.activeWordId === null || typeof value.activeWordId === 'string')
-    || typeof value.levelComplete !== 'boolean'
-    || !(typeof value.pendingSync === 'number'
-      && Number.isSafeInteger(value.pendingSync)
-      && value.pendingSync >= 0)
-    || !isRecord(wordStates)
-    || !hasExactKeys(wordStates, LEVEL_WORD_IDS)
-    || !isRecord(results)) {
+const normalizeResult = (
+  value: unknown,
+  expectedWordId: string,
+  expectedGrade: TabletAnswerGrade,
+): TabletAnswerResult | null => {
+  if (!isRecord(value)
+    || !hasExactKeys(value, RESULT_KEYS)
+    || value.wordId !== expectedWordId
+    || !isResultGrade(value.grade)
+    || value.grade !== expectedGrade
+    || !isCanonicalTimestamp(value.answeredAt)
+    || typeof value.confidence !== 'number'
+    || !Number.isFinite(value.confidence)
+    || value.confidence < 0
+    || value.confidence > 1
+    || !isStringArray(value.matched)
+    || !isStringArray(value.missing)
+    || typeof value.feedback !== 'string'
+    || value.feedback.trim().length === 0) {
     return null;
   }
 
-  const orderedStates = LEVEL_WORD_IDS.map((wordId) => wordStates[wordId]);
-  if (!orderedStates.every(isWordState)) {
+  return {
+    wordId: value.wordId,
+    grade: value.grade,
+    answeredAt: value.answeredAt,
+    confidence: value.confidence,
+    matched: [...value.matched],
+    missing: [...value.missing],
+    feedback: value.feedback,
+  };
+};
+
+const normalizeState = (value: unknown): DemoState | null => {
+  if (!isRecord(value) || !hasExactKeys(value, STATE_KEYS)) {
+    return null;
+  }
+
+  const wordStates = value.wordStates;
+  const results = value.results;
+  if (value.schemaVersion !== SCHEMA_VERSION
+    || typeof value.authenticated !== 'boolean'
+    || typeof value.onboardingComplete !== 'boolean'
+    || !selectionIsValid(value)
+    || !(value.sessionStartedAt === null || isCanonicalTimestamp(value.sessionStartedAt))
+    || !isGradeBand(value.gradeBand)
+    || !isDailyGoal(value.dailyGoal)
+    || value.speechMode !== 'offline'
+    || !(value.activeWordId === null || typeof value.activeWordId === 'string')
+    || !(value.lastCompletedWordId === null || typeof value.lastCompletedWordId === 'string')
+    || !isRecord(wordStates)
+    || !hasExactKeys(wordStates, WORD_IDS)
+    || !isRecord(results)
+    || typeof value.levelComplete !== 'boolean'
+    || typeof value.pendingSync !== 'number'
+    || !Number.isSafeInteger(value.pendingSync)
+    || value.pendingSync < 0) {
+    return null;
+  }
+
+  const orderedStates = WORD_IDS.map((wordId) => wordStates[wordId]);
+  if (!orderedStates.every(isTabletWordState)) {
     return null;
   }
 
   let completedCount = 0;
-  while (completedCount < orderedStates.length
-    && RESULT_GRADES.some((grade) => grade === orderedStates[completedCount])) {
+  while (completedCount < orderedStates.length && isResultGrade(orderedStates[completedCount])) {
     completedCount += 1;
   }
 
-  const levelComplete = completedCount === LEVEL_WORD_IDS.length;
-  const expectedActiveWordId = levelComplete ? null : LEVEL_WORD_IDS[completedCount];
-  const remainingStatesValid = levelComplete
-    ? orderedStates.every((state) => RESULT_GRADES.some((grade) => grade === state))
+  const complete = completedCount === WORD_IDS.length;
+  const expectedActiveWordId = complete ? null : WORD_IDS[completedCount];
+  const unfinishedStatesAreValid = complete
+    ? true
     : orderedStates[completedCount] === 'active'
       && orderedStates.slice(completedCount + 1).every((state) => state === 'unseen');
+  const expectedLastCompletedWordId = completedCount === 0 ? null : WORD_IDS[completedCount - 1];
 
-  if (!remainingStatesValid
+  if (!unfinishedStatesAreValid
     || value.activeWordId !== expectedActiveWordId
-    || value.levelComplete !== levelComplete
-    || (value.wordPage === 1 && completedCount < 5)) {
+    || value.lastCompletedWordId !== expectedLastCompletedWordId
+    || value.levelComplete !== complete) {
     return null;
   }
 
-  const completedWordIds = LEVEL_WORD_IDS.slice(0, completedCount);
-  if (!hasExactKeys(results, completedWordIds)) {
+  const completedWordIds = WORD_IDS.slice(0, completedCount);
+  if (!hasExactKeys(results, completedWordIds)
+    || (completedCount > 0
+      && (!isTabletLibraryId(value.selectedLibraryId)
+        || !isCanonicalTimestamp(value.sessionStartedAt)))) {
     return null;
   }
 
-  const normalizedResults: Record<string, ScoreResult> = {};
+  const normalizedResults: Record<string, TabletAnswerResult> = {};
   for (const [index, wordId] of completedWordIds.entries()) {
-    const result = results[wordId];
-    if (!isScoreResult(result) || result.grade !== orderedStates[index]) {
+    const grade = orderedStates[index];
+    if (!isResultGrade(grade)) {
       return null;
     }
-    normalizedResults[wordId] = {
-      ...result,
-      matched: [...result.matched],
-      missing: [...result.missing],
-    };
+    const result = normalizeResult(results[wordId], wordId, grade);
+    if (!result) {
+      return null;
+    }
+    normalizedResults[wordId] = result;
   }
 
   return {
+    schemaVersion: SCHEMA_VERSION,
     authenticated: value.authenticated,
     onboardingComplete: value.onboardingComplete,
+    selectedLibraryId: value.selectedLibraryId as TabletLibraryId | null,
+    selectedUnitId: value.selectedUnitId as string | null,
+    selectedGroupId: value.selectedGroupId as string | null,
+    sessionStartedAt: value.sessionStartedAt,
     gradeBand: value.gradeBand,
     dailyGoal: value.dailyGoal,
-    speechMode: value.speechMode,
-    wordPage: value.wordPage,
+    speechMode: 'offline',
     activeWordId: value.activeWordId,
+    lastCompletedWordId: value.lastCompletedWordId,
     wordStates: Object.fromEntries(
-      LEVEL_WORD_IDS.map((wordId, index) => [wordId, orderedStates[index]]),
-    ) as Record<string, WordState>,
+      WORD_IDS.map((wordId, index) => [wordId, orderedStates[index]]),
+    ) as Record<string, TabletWordState>,
     results: normalizedResults,
     levelComplete: value.levelComplete,
     pendingSync: value.pendingSync,
+    wordPage: 0,
   };
 };
 
-export function loadDemoState(fallback: DemoState): DemoState {
+const safeAuthenticatedRecovery = (fallback: DemoState, authenticated: boolean): DemoState => {
+  let state = demoReducer(fallback, { type: 'RESET' });
+  if (!authenticated) {
+    return state;
+  }
+
+  state = demoReducer(state, { type: 'AUTHENTICATE' });
+  return demoReducer(state, { type: 'SELECT_LIBRARY', libraryId: 'grade8-s1' });
+};
+
+const parseStoredValue = (value: string): unknown => {
   try {
-    const value = localStorage.getItem(KEY);
-    if (!value) {
-      return fallback;
-    }
-
-    const parsed: unknown = JSON.parse(value);
-    if (!isRecord(parsed)) {
-      return fallback;
-    }
-
-    return normalizeState({ ...fallback, ...parsed }) ?? fallback;
+    return JSON.parse(value) as unknown;
   } catch {
-    return fallback;
+    return undefined;
+  }
+};
+
+export function loadDemoStateSnapshot(fallback: DemoState): DemoStateSnapshot {
+  try {
+    const storedV2 = localStorage.getItem(KEY);
+    const storedLegacy = localStorage.getItem(LEGACY_KEY);
+    if (storedV2 === null && storedLegacy === null) {
+      return { state: fallback, status: 'empty' };
+    }
+
+    if (storedV2 !== null) {
+      const parsedV2 = parseStoredValue(storedV2);
+      const normalized = normalizeState(parsedV2);
+      if (normalized) {
+        return { state: normalized, status: 'loaded' };
+      }
+
+      const legacy = storedLegacy === null ? undefined : parseStoredValue(storedLegacy);
+      const authenticated = (isRecord(parsedV2) && parsedV2.authenticated === true)
+        || (isRecord(legacy) && legacy.authenticated === true);
+      return { state: safeAuthenticatedRecovery(fallback, authenticated), status: 'reset' };
+    }
+
+    const legacy = storedLegacy === null ? undefined : parseStoredValue(storedLegacy);
+    const authenticated = isRecord(legacy) && legacy.authenticated === true;
+    return { state: safeAuthenticatedRecovery(fallback, authenticated), status: 'reset' };
+  } catch {
+    return { state: safeAuthenticatedRecovery(fallback, false), status: 'reset' };
   }
 }
 
-export const saveDemoState = (state: DemoState): boolean => {
+export function loadDemoState(fallback: DemoState): DemoState {
+  return loadDemoStateSnapshot(fallback).state;
+}
+
+export function saveDemoState(state: DemoState): boolean {
   try {
-    localStorage.setItem(KEY, JSON.stringify(state));
+    const persisted: PersistedDemoStateV2 = {
+      schemaVersion: SCHEMA_VERSION,
+      authenticated: state.authenticated,
+      onboardingComplete: state.onboardingComplete,
+      selectedLibraryId: state.selectedLibraryId,
+      selectedUnitId: state.selectedUnitId,
+      selectedGroupId: state.selectedGroupId,
+      sessionStartedAt: state.sessionStartedAt,
+      gradeBand: state.gradeBand,
+      dailyGoal: state.dailyGoal,
+      speechMode: 'offline',
+      activeWordId: state.activeWordId,
+      lastCompletedWordId: state.lastCompletedWordId,
+      wordStates: Object.fromEntries(
+        WORD_IDS.map((wordId) => [wordId, state.wordStates[wordId]]),
+      ) as Record<string, TabletWordState>,
+      results: Object.fromEntries(
+        WORD_IDS
+          .filter((wordId) => Object.hasOwn(state.results, wordId))
+          .map((wordId) => {
+            const result = state.results[wordId];
+            if (!result) {
+              return [wordId, result];
+            }
+            return [wordId, {
+              wordId: result.wordId,
+              grade: result.grade,
+              answeredAt: result.answeredAt,
+              confidence: result.confidence,
+              matched: [...result.matched],
+              missing: [...result.missing],
+              feedback: result.feedback,
+            }];
+          }),
+      ) as Record<string, TabletAnswerResult>,
+      levelComplete: state.levelComplete,
+      pendingSync: state.pendingSync,
+    };
+
+    localStorage.setItem(KEY, JSON.stringify(persisted));
     return true;
   } catch {
     return false;
   }
-};
+}
 
-export const clearDemoState = (): boolean => {
+export function clearDemoState(): boolean {
+  let success = true;
+
   try {
     localStorage.removeItem(KEY);
-    return true;
   } catch {
-    return false;
+    success = false;
   }
-};
+
+  try {
+    localStorage.removeItem(LEGACY_KEY);
+  } catch {
+    success = false;
+  }
+
+  return success;
+}
