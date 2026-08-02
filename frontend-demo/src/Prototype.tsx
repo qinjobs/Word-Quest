@@ -86,9 +86,9 @@ import {
 import {
   type LearningFeedbackMetrics,
 } from './demo/feedbackMetrics';
-import { calculateLearningReportMetrics } from './demo/learningReport';
 import { scoreTabletAnswer } from './demo/scoring';
 import { clearDemoState, loadDemoStateSnapshot, saveDemoState } from './demo/storage';
+import { calculateTabletReport } from './demo/tabletReport';
 import type { TabletAnswerGrade, UiId } from './demo/types';
 import { TabletBottomSheet, TabletShell } from './tablet/TabletShell';
 
@@ -117,21 +117,10 @@ const REVIEW_UI17_STATE: DemoState = Object.freeze(demoReducer(REVIEW_UI09_STATE
   answer: TABLET_GROUP_WORDS[0]?.accepted[0] ?? '',
   answeredAt: '2026-08-02T00:00:01.000Z',
 }));
-const NEW_LEARNING_WORD_IDS = CHALLENGE_WORDS.slice(0, 5).map((word) => word.id);
-const REVIEW_WORD_IDS = CHALLENGE_WORDS.slice(5, 10).map((word) => word.id);
-const LEARNING_REPORT_DEMO = {
-  date: '2026-08-01',
-  studentName: '学习者',
-  sessionWindow: '19:00–19:12',
-  studyDuration: '12 分钟',
-  purchasedHours: '30 小时',
-  remainingHours: '29.8 小时',
-  vocabularyName: '中小学核心种子词汇',
-  courseName: 'Word Quest 核心词汇闯关',
-  roundLabel: '第 1 轮',
-  libraryTotal: 500,
-  roundTotal: 10,
-} as const;
+const REVIEW_REPORT_NOW_MS = Date.parse('2026-08-02T00:05:00.000Z');
+const REVIEW_UI18_RESULTS = Object.freeze(Object.fromEntries(
+  GRADE8_UNIT1_GROUP1.wordIds.map((wordId) => [wordId, Object.freeze({ grade: 'correct' as const })]),
+));
 
 function moveRadioSelection<T extends string | number>(
   event: ReactKeyboardEvent<HTMLButtonElement>,
@@ -551,6 +540,82 @@ const TABLET_RESULT_LABEL: Record<TabletAnswerGrade, string> = {
   revealed: '不会',
 };
 
+function TabletReportScreen({ state, reviewDirect, navigate }: {
+  state: DemoState;
+  reviewDirect: boolean;
+  navigate: Navigate;
+}) {
+  const [enteredAtMs] = useState(() => (reviewDirect ? REVIEW_REPORT_NOW_MS : Date.now()));
+  const selectedGroup = [GRADE8_UNIT1_GROUP1].find((group) => group.id === state.selectedGroupId)
+    ?? GRADE8_UNIT1_GROUP1;
+  const selectedLibrary = TABLET_LIBRARIES.find((library) => library.id === state.selectedLibraryId)
+    ?? TABLET_LIBRARIES[0];
+  const reportResults = reviewDirect ? REVIEW_UI18_RESULTS : state.results;
+  const report = useMemo(() => calculateTabletReport(
+    reportResults,
+    selectedGroup.wordIds.length,
+    reviewDirect ? REVIEW_STARTED_AT : state.sessionStartedAt,
+    enteredAtMs,
+  ), [enteredAtMs, reportResults, reviewDirect, selectedGroup.wordIds.length, state.sessionStartedAt]);
+
+  return (
+    <section className="standard-screen result-screen tablet-report-screen" aria-labelledby="tablet-report-title">
+      <AppHeader uiId="UI-18" title="30 词学习报告" />
+      <div className="tablet-report-heading">
+        <span className="tablet-report-heading__icon"><BarChartIcon /></span>
+        <div>
+          <p className="eyebrow">GROUP 1 COMPLETE</p>
+          <h1 id="tablet-report-title">本组学习报告</h1>
+          <p>结果仅来自本机演示作答，不连接真实账号或后端报表。</p>
+        </div>
+        {reviewDirect ? <p className="mock-note tablet-mock-disclosure" data-testid="review-fixture-notice"><InfoCircledIcon />评审只读 Fixture · 30 词全部正确 · 不写入学习进度</p> : null}
+      </div>
+
+      <dl className="tablet-report-context" aria-label="本地课程信息">
+        <div><dt>账号</dt><dd>student01 · 本地 Mock 账号</dd></div>
+        <div><dt>词库</dt><dd>{selectedLibrary?.name ?? '八年级上册英语单词'} · 本地词库</dd></div>
+        <div><dt>课程</dt><dd>{selectedGroup.unitTitle} · 第1组 · 本地 Mock 课程</dd></div>
+      </dl>
+
+      <div className="tablet-report-summary" aria-label="学习结算统计">
+        <article className="tablet-report-kpi tablet-report-kpi--progress">
+          <span>完成进度</span>
+          <strong data-testid="report-completed">{report.completed} / {report.total}</strong>
+          <small>本组总词数 <b data-testid="report-total">{report.total}</b></small>
+        </article>
+        <article className="tablet-report-kpi tablet-report-kpi--accuracy">
+          <span>准确率</span>
+          <strong data-testid="report-accuracy">{report.accuracy}%</strong>
+          <small>正确 ÷ 已完成</small>
+        </article>
+        <article className="tablet-report-kpi tablet-report-kpi--duration">
+          <span>用时</span>
+          <strong data-testid="report-duration">{report.durationLabel}</strong>
+          <small>本次学习会话</small>
+        </article>
+      </div>
+
+      <div className="tablet-report-outcomes" aria-label="作答结果分布">
+        <article className="tablet-report-outcome tablet-report-outcome--correct">
+          <span><CheckCircledIcon />正确</span><strong data-testid="report-correct">{report.correct}</strong>
+        </article>
+        <article className="tablet-report-outcome tablet-report-outcome--wrong">
+          <span><CrossCircledIcon />错误</span><strong data-testid="report-wrong">{report.wrong}</strong>
+        </article>
+        <article className="tablet-report-outcome tablet-report-outcome--revealed">
+          <span><EyeOpenIcon />不会</span><strong data-testid="report-revealed">{report.revealed}</strong>
+        </article>
+      </div>
+
+      <div className="tablet-report-coach">
+        <span><RocketIcon />教练评语 · 本地规则</span>
+        <p data-testid="report-coach-comment">{report.coachComment}</p>
+      </div>
+      <PrimaryButton onClick={() => navigate('UI-19')}>完成并返回今日</PrimaryButton>
+    </section>
+  );
+}
+
 function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, reviewDirect, voicePreviewMode, finishVoicePreview }: {
   uiId: UiId;
   state: DemoState;
@@ -720,96 +785,7 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, revi
   }, [clearPendingWork, dispatch, reviewDirect, routeWithinChallenge, stateActiveWord, uiId]);
 
   if (uiId === 'UI-18') {
-    const grades = Object.values(state.results);
-    const reviewFixture = reviewDirect;
-    const counts = reviewFixture
-      ? { correct: 10, partial: 0, wrong: 0, revealed: 0 }
-      : {
-          correct: grades.filter((result) => result.grade === 'correct').length,
-          partial: 0,
-          wrong: grades.filter((result) => result.grade === 'wrong').length,
-          revealed: grades.filter((result) => result.grade === 'revealed').length,
-        };
-    const completed = counts.correct + counts.partial + counts.wrong + counts.revealed;
-    const correctOrPartial = counts.correct + counts.partial;
-    const needsReview = counts.wrong + counts.revealed;
-    const reportResults = reviewFixture
-      ? Object.fromEntries(CHALLENGE_WORDS.slice(0, 10).map((word) => [word.id, {
-          grade: 'correct' as const,
-          confidence: 1,
-          matched: [],
-          missing: [],
-          feedback: '评审样例',
-        }]))
-      : state.results;
-    const reportMetrics = calculateLearningReportMetrics(
-      reportResults,
-      NEW_LEARNING_WORD_IDS,
-      REVIEW_WORD_IDS,
-      LEARNING_REPORT_DEMO.roundTotal,
-    );
-    return (
-      <section className="standard-screen result-screen">
-        <AppHeader uiId={uiId} title="30 词学习报告" />
-        <div className="success-orbit"><CheckIcon /></div><p className="eyebrow">LEVEL 1 COMPLETE</p><h1>本关完成</h1><p>{reviewFixture ? '评审样例：以下统计用于直接检查结算布局。' : '两页共 10 词已全部作答，结果来自本机演示状态。'}</p>
-        <div className="result-score"><div><strong>{completed} / 10</strong><small>已完成</small></div><div><strong data-testid="result-core-hit">{counts.correct}</strong><small>核心词义命中</small></div><div><strong>80</strong><small>XP</small></div></div>
-        <div className="result-list"><span><CheckCircledIcon />正确 + 部分正确 <strong data-testid="result-correct-partial">{correctOrPartial}</strong></span><span><InfoCircledIcon />Partial / Wrong / Revealed <strong data-testid="result-grade-breakdown">{counts.partial} / {counts.wrong} / {counts.revealed}</strong></span><span><BookmarkIcon />加入复习 <strong data-testid="result-review">{needsReview}</strong></span></div>
-        <section className="learning-report-panel" aria-labelledby="learning-report-title">
-          <div className="learning-feedback-heading">
-            <span><ClockIcon /></span>
-            <div>
-              <h2 id="learning-report-title">学习概况</h2>
-              <p>本地 Mock 演示数据 · 不连接账号、课时或后端报表</p>
-            </div>
-          </div>
-          <dl className="report-meta-grid">
-            <div><dt>日期</dt><dd data-testid="report-date">{LEARNING_REPORT_DEMO.date}</dd></div>
-            <div><dt>姓名</dt><dd data-testid="report-student-name">{LEARNING_REPORT_DEMO.studentName}</dd></div>
-            <div><dt>年级/学段</dt><dd data-testid="report-grade-band">{state.gradeBand ?? '未设置'}</dd></div>
-            <div><dt>学习时段</dt><dd data-testid="report-session-window">{LEARNING_REPORT_DEMO.sessionWindow}</dd></div>
-            <div><dt>本次学习时长</dt><dd data-testid="report-study-duration">{LEARNING_REPORT_DEMO.studyDuration}</dd></div>
-            <div><dt>已购课时</dt><dd data-testid="report-purchased-hours">{LEARNING_REPORT_DEMO.purchasedHours}</dd></div>
-            <div><dt>剩余课时</dt><dd data-testid="report-remaining-hours">{LEARNING_REPORT_DEMO.remainingHours}</dd></div>
-            <div className="report-wide"><dt>所学词库</dt><dd data-testid="report-vocabulary-name">{LEARNING_REPORT_DEMO.vocabularyName}</dd></div>
-            <div className="report-wide"><dt>课程名称</dt><dd data-testid="report-course-name">{LEARNING_REPORT_DEMO.courseName}</dd></div>
-            <div><dt>当前轮次</dt><dd data-testid="report-round-label">{LEARNING_REPORT_DEMO.roundLabel}</dd></div>
-            <div><dt>词库总数</dt><dd data-testid="report-library-total">{LEARNING_REPORT_DEMO.libraryTotal}</dd></div>
-            <div><dt>本轮总数</dt><dd data-testid="report-round-total">{LEARNING_REPORT_DEMO.roundTotal}</dd></div>
-            <div><dt>学习进度</dt><dd data-testid="report-round-progress">{reportMetrics.roundProgress}%</dd></div>
-          </dl>
-        </section>
-        <section className="learning-feedback-panel" aria-labelledby="learning-feedback-title">
-          <div className="learning-feedback-heading">
-            <span><BarChartIcon /></span>
-            <div><h2 id="learning-feedback-title">新学与复习反馈</h2><p>Wrong / 不会计入遗忘，Partial 不计入。</p></div>
-          </div>
-          <div className="report-today-total">
-            <small>今日识记词汇</small>
-            <strong data-testid="report-today-recognized">{reportMetrics.todayRecognized}</strong>
-          </div>
-          <div className="feedback-cohort-grid">
-            <FeedbackCohortCard kind="新学" metrics={reportMetrics.newWords} testIdPrefix="feedback-new" icon={<ReaderIcon />} learnedLabel="新学已完成词数" />
-            <FeedbackCohortCard kind="复习" metrics={reportMetrics.reviewWords} testIdPrefix="feedback-review" icon={<ReloadIcon />} learnedLabel="复习已完成词数" />
-          </div>
-        </section>
-        <section className="mastery-report-panel" aria-labelledby="mastery-report-title">
-          <div className="learning-feedback-heading">
-            <span><CheckCircledIcon /></span>
-            <div><h2 id="mastery-report-title">本轮掌握分布</h2><p>绿色已掌握 · 黄色部分掌握 · 红色需复习</p></div>
-          </div>
-          <div className="mastery-list">
-            <div className="is-green"><span>绿色词汇</span><strong data-testid="report-mastery-green">{reportMetrics.mastery.green}</strong></div>
-            <div className="is-yellow"><span>黄色词汇</span><strong data-testid="report-mastery-yellow">{reportMetrics.mastery.yellow}</strong></div>
-            <div className="is-red"><span>红色词汇</span><strong data-testid="report-mastery-red">{reportMetrics.mastery.red}</strong></div>
-          </div>
-          <div className="coach-comment">
-            <small>教练评语 · 本地规则</small>
-            <p data-testid="report-coach-comment">{reportMetrics.coachComment}</p>
-          </div>
-        </section>
-        <PrimaryButton onClick={() => routeWithinChallenge('UI-19')}>完成并返回今日</PrimaryButton>
-      </section>
-    );
+    return <TabletReportScreen state={state} reviewDirect={reviewDirect} navigate={routeWithinChallenge} />;
   }
 
   if (uiId === 'UI-17') {
@@ -1036,7 +1012,6 @@ export default function Prototype() {
   const [customListName, setCustomListName] = useState(initialCustom.state.customListName);
   const [customWords, setCustomWords] = useState<CustomWord[]>(initialCustom.state.customWords);
   const [ruleApproved, setRuleApproved] = useState(initialCustom.state.ruleApproved);
-  const [feedbackEnabled, setFeedbackEnabled] = useState(initialCustom.state.answerFeedbackEnabled);
   const [ruleSheetOpen, setRuleSheetOpen] = useState(false);
   const [installSheetOpen, setInstallSheetOpen] = useState(false);
   const [resetSheetOpen, setResetSheetOpen] = useState(false);
@@ -1066,10 +1041,10 @@ export default function Prototype() {
   }, [state]);
 
   useEffect(() => {
-    if (!saveCustomUiState({ customListName, customWords, ruleApproved, answerFeedbackEnabled: feedbackEnabled })) {
+    if (!saveCustomUiState({ customListName, customWords, ruleApproved, answerFeedbackEnabled: true })) {
       setStorageAvailable(false);
     }
-  }, [customListName, customWords, feedbackEnabled, ruleApproved]);
+  }, [customListName, customWords, ruleApproved]);
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
@@ -1086,8 +1061,8 @@ export default function Prototype() {
     localMock: true,
     learning: state,
     customVocabulary: { customListName, customWords, ruleApproved },
-    preferences: { answerFeedbackEnabled: feedbackEnabled },
-  }, null, 2), [customListName, customWords, feedbackEnabled, ruleApproved, state]);
+    preferences: { answerFeedbackEnabled: true },
+  }, null, 2), [customListName, customWords, ruleApproved, state]);
 
   const screen = useMemo(() => SCREEN_CATALOG.find((item) => item.uiId === currentUiId), [currentUiId]);
   const mainGroup = screen?.group ?? 'auth';
@@ -1118,7 +1093,6 @@ export default function Prototype() {
     setCustomListName(DEFAULT_CUSTOM_UI_STATE.customListName);
     setCustomWords(DEFAULT_CUSTOM_UI_STATE.customWords.map((word) => ({ ...word })));
     setRuleApproved(DEFAULT_CUSTOM_UI_STATE.ruleApproved);
-    setFeedbackEnabled(DEFAULT_CUSTOM_UI_STATE.answerFeedbackEnabled);
     setResetSheetOpen(false);
     navigate('UI-02');
   };

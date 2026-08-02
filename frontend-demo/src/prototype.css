@@ -1258,6 +1258,246 @@ h2 {
   box-shadow: none;
 }
 
+.tablet-report-screen {
+  gap: 12px;
+  overflow: hidden;
+  padding-bottom: 24px;
+  background: #f5f9f6;
+  color: var(--ink);
+  text-align: left;
+}
+
+.tablet-report-screen .app-header {
+  margin-bottom: 0;
+}
+
+.tablet-report-heading {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: 50px minmax(0, 1fr) minmax(220px, 0.72fr);
+  align-items: center;
+  gap: 14px;
+}
+
+.tablet-report-heading__icon {
+  display: grid;
+  width: 50px;
+  height: 50px;
+  place-items: center;
+  border-radius: 16px;
+  background: var(--green-900);
+  color: var(--green-500);
+}
+
+.tablet-report-heading__icon svg {
+  width: 25px;
+  height: 25px;
+}
+
+.tablet-report-heading > div {
+  min-width: 0;
+}
+
+.tablet-report-heading .eyebrow {
+  color: var(--green-700);
+}
+
+.tablet-report-heading h1 {
+  margin: 2px 0 3px;
+  color: var(--ink);
+  font-size: 25px;
+  line-height: 1.1;
+}
+
+.tablet-report-heading > div > p:last-child {
+  margin: 0;
+  color: #526d65;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.tablet-report-heading .tablet-mock-disclosure {
+  justify-self: end;
+  margin: 0;
+  border-color: #b9d9c8;
+  background: #e8f5ee;
+  color: #315f50;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.tablet-report-context {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: 0.8fr 1.15fr 1.35fr;
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid #d6e4dc;
+  border-radius: 15px;
+  background: #fff;
+}
+
+.tablet-report-context > div {
+  min-width: 0;
+  padding: 9px 12px;
+}
+
+.tablet-report-context > div + div {
+  border-left: 1px solid #dfe9e3;
+}
+
+.tablet-report-context dt {
+  color: #607b72;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.tablet-report-context dd {
+  overflow: hidden;
+  margin: 3px 0 0;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 750;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tablet-report-summary,
+.tablet-report-outcomes {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.tablet-report-kpi {
+  display: grid;
+  min-width: 0;
+  min-height: 94px;
+  align-content: center;
+  gap: 3px;
+  padding: 12px 16px;
+  border: 1px solid #d9e6df;
+  border-radius: 17px;
+  background: #fff;
+}
+
+.tablet-report-kpi > span {
+  color: #58736a;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.tablet-report-kpi > strong {
+  color: var(--green-900);
+  font-size: 26px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.tablet-report-kpi > small {
+  color: #71887f;
+  font-size: 10px;
+}
+
+.tablet-report-kpi > small b {
+  color: var(--ink);
+  font-size: inherit;
+}
+
+.tablet-report-kpi--accuracy {
+  border-color: #a9d9bd;
+  background: #eaf8f0;
+}
+
+.tablet-report-kpi--duration {
+  border-color: #cbd8e9;
+  background: #f1f5fa;
+}
+
+.tablet-report-outcome {
+  display: flex;
+  min-width: 0;
+  min-height: 58px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 1px solid transparent;
+  border-radius: 15px;
+}
+
+.tablet-report-outcome span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 850;
+}
+
+.tablet-report-outcome svg {
+  width: 18px;
+  height: 18px;
+}
+
+.tablet-report-outcome strong {
+  font-size: 24px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tablet-report-outcome--correct {
+  border-color: #a9d9bd;
+  background: #e8f7ee;
+  color: #075c3f;
+}
+
+.tablet-report-outcome--wrong {
+  border-color: #efc2b3;
+  background: #fff0ea;
+  color: #9e3d20;
+}
+
+.tablet-report-outcome--revealed {
+  border-color: #c7d0ee;
+  background: #eef1fb;
+  color: #384d9c;
+}
+
+.tablet-report-coach {
+  display: grid;
+  min-height: 64px;
+  align-content: center;
+  gap: 4px;
+  padding: 10px 14px;
+  border-left: 4px solid var(--green-700);
+  border-radius: 14px;
+  background: #e7f2ec;
+}
+
+.tablet-report-coach > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #42685b;
+  font-size: 10px;
+  font-weight: 850;
+}
+
+.tablet-report-coach p {
+  margin: 0;
+  color: var(--green-950);
+  font-size: 13px;
+  font-weight: 750;
+  line-height: 1.4;
+}
+
+.tablet-report-screen > .primary-button {
+  min-height: 48px;
+  margin-top: auto;
+}
+
 .streak-card,
 .mastery-hero {
   display: flex;

@@ -203,6 +203,31 @@ test('UI-31 presents answer feedback as a fixed capability instead of an ineffec
   await expect(page.getByText('已关闭', { exact: true })).toHaveCount(0);
 });
 
+test('legacy false answer feedback is normalized to true in storage and export', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(() => {
+    localStorage.clear();
+    localStorage.setItem('word-quest-demo-custom-v1', JSON.stringify({
+      version: 1,
+      customListName: '旅行必备词',
+      customWords: [],
+      ruleApproved: false,
+      answerFeedbackEnabled: false,
+    }));
+  });
+  await page.goto('/?review=1');
+
+  await expect.poll(() => page.evaluate(() => {
+    const raw = localStorage.getItem('word-quest-demo-custom-v1');
+    return raw ? JSON.parse(raw).answerFeedbackEnabled : null;
+  })).toBe(true);
+
+  await openUi(page, 'UI-34');
+  await page.getByRole('button', { name: '查看 JSON 预览' }).click();
+  await expect(page.getByRole('dialog')).toContainText('"answerFeedbackEnabled": true');
+  await expect(page.getByRole('dialog')).not.toContainText('"answerFeedbackEnabled": false');
+});
+
 test('UI-32 voice preview page action returns cleanly and can start a fresh preview', async ({ page }) => {
   await page.goto('/?review=1');
   await openUi(page, 'UI-32');
@@ -286,28 +311,6 @@ test.describe('Task7 reduced motion', () => {
     await expect(page.getByTestId('instant-feedback')).toHaveCSS('opacity', '1');
   });
 });
-
-function parseRgb(color: string): [number, number, number] {
-  const channels = color.match(/[\d.]+/g)?.slice(0, 3).map(Number);
-  if (!channels || channels.length !== 3 || channels.some((channel) => !Number.isFinite(channel))) {
-    throw new Error(`Unsupported computed color: ${color}`);
-  }
-  return channels as [number, number, number];
-}
-
-function relativeLuminance(color: string): number {
-  const [red, green, blue] = parseRgb(color).map((channel) => {
-    const normalized = channel / 255;
-    return normalized <= 0.04045 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
-}
-
-function contrastRatio(foreground: string, background: string): number {
-  const light = Math.max(relativeLuminance(foreground), relativeLuminance(background));
-  const dark = Math.min(relativeLuminance(foreground), relativeLuminance(background));
-  return (light + 0.05) / (dark + 0.05);
-}
 
 async function openUi(page: Page, uiId: string) {
   const choice = page.getByRole('button', { name: new RegExp(`^${uiId}`) });
@@ -478,59 +481,91 @@ test('progress overview labels cumulative feedback as local mock data', async ({
   await expect(page.getByTestId('cumulative-new-learned-label')).toHaveText('新学词汇');
 });
 
-test('learning feedback text meets the mobile readability gate', async ({ page }) => {
-  await page.goto('/?review=1');
-  await openUi(page, 'UI-18');
+test('completing thirty words with 不会 opens the complete binary tablet report', async ({ page }) => {
+  test.setTimeout(60_000);
+  await enterTabletChallenge(page);
 
-  const textStyles = await page.locator(
-    '.learning-feedback-panel .learning-feedback-heading p, .learning-feedback-panel .feedback-cohort-metrics small',
-  ).evaluateAll((elements) => elements.map((element) => {
-    const foreground = getComputedStyle(element);
-    const backgroundElement = element.matches('small')
-      ? element.parentElement
-      : element.closest('.learning-feedback-panel');
-    if (!backgroundElement) throw new Error('Missing feedback text background');
-    return {
-      text: element.textContent?.trim() ?? '',
-      fontSize: Number.parseFloat(foreground.fontSize),
-      color: foreground.color,
-      backgroundColor: getComputedStyle(backgroundElement).backgroundColor,
-    };
-  }));
-
-  expect(textStyles).toHaveLength(7);
-  for (const style of textStyles) {
-    expect(style.fontSize, `${style.text} font size`).toBeGreaterThanOrEqual(11);
-    expect(
-      contrastRatio(style.color, style.backgroundColor),
-      `${style.text} contrast`,
-    ).toBeGreaterThanOrEqual(4.5);
+  for (let index = 0; index < 30; index += 1) {
+    await expect(page.getByTestId('current-ui-id')).toHaveText('UI-09');
+    await page.getByRole('button', { name: '不会', exact: true }).click();
+    await expect(page.getByTestId('current-ui-id')).toHaveText('UI-17');
+    await page.getByRole('button', { name: '下一个单词' }).click();
   }
 
-  const readFeedbackLayout = () => page.evaluate(() => {
-    const scroll = document.querySelector<HTMLElement>('[data-testid="mobile-scroll"]');
-    const grid = document.querySelector<HTMLElement>('.learning-feedback-panel .feedback-cohort-grid');
-    if (!scroll || !grid) throw new Error('Missing feedback layout');
-    return {
-      clientWidth: scroll.clientWidth,
-      scrollWidth: scroll.scrollWidth,
-      columnCount: getComputedStyle(grid).gridTemplateColumns.split(' ').filter(Boolean).length,
-    };
-  });
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-18');
+  await expect(page.getByTestId('report-total')).toHaveText('30');
+  await expect(page.getByTestId('report-completed')).toHaveText('30 / 30');
+  await expect(page.getByTestId('report-correct')).toHaveText('0');
+  await expect(page.getByTestId('report-wrong')).toHaveText('0');
+  await expect(page.getByTestId('report-revealed')).toHaveText('30');
+  await expect(page.getByTestId('report-accuracy')).toHaveText('0%');
+  await expect(page.getByTestId('report-duration')).toHaveText(/^\d+分\d+秒$/);
+  await expect(page.getByTestId('report-coach-comment')).toHaveText('已经开始积累，优先复习错误和不会的单词。');
 
-  expect(await readFeedbackLayout()).toEqual({ clientWidth: 393, scrollWidth: 393, columnCount: 2 });
-  await page.getByTestId('device-picker').click();
-  await page.getByTestId('device-option-pixel-10').click();
-  await expect(page.getByTestId('device-screen')).toHaveAttribute('data-device', 'pixel-10');
-  expect(await readFeedbackLayout()).toEqual({ clientWidth: 427, scrollWidth: 427, columnCount: 2 });
+  const counts = await Promise.all([
+    page.getByTestId('report-correct').textContent(),
+    page.getByTestId('report-wrong').textContent(),
+    page.getByTestId('report-revealed').textContent(),
+  ]);
+  expect(counts.reduce((sum, value) => sum + Number(value), 0)).toBe(30);
+  await expect(page.getByText(/partial/i)).toHaveCount(0);
+  await expect(page.getByText('黄色词汇', { exact: true })).toHaveCount(0);
+  await expect(page.getByText(/两页共 10 词|本轮总数.*10/)).toHaveCount(0);
 });
 
-test('learning feedback cohorts expose programmatic names', async ({ page }) => {
+test('direct review UI-18 uses an immutable thirty-correct fixture', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 600 });
   await page.goto('/?review=1');
+  const before = await page.evaluate(() => JSON.stringify(Object.fromEntries(
+    Array.from({ length: localStorage.length }, (_, index) => {
+      const key = localStorage.key(index) ?? '';
+      return [key, localStorage.getItem(key)];
+    }),
+  )));
   await openUi(page, 'UI-18');
 
-  await expect(page.getByRole('article', { name: '新学词汇反馈' })).toBeVisible();
-  await expect(page.getByRole('article', { name: '复习词汇反馈' })).toBeVisible();
+  await expect(page.getByTestId('review-fixture-notice')).toContainText('评审只读 Fixture');
+  await expect(page.getByTestId('report-total')).toHaveText('30');
+  await expect(page.getByTestId('report-completed')).toHaveText('30 / 30');
+  await expect(page.getByTestId('report-correct')).toHaveText('30');
+  await expect(page.getByTestId('report-wrong')).toHaveText('0');
+  await expect(page.getByTestId('report-revealed')).toHaveText('0');
+  await expect(page.getByTestId('report-accuracy')).toHaveText('100%');
+  await expect(page.getByTestId('report-coach-comment')).toHaveText('掌握扎实，可以继续下一组。');
+  await expect(page.getByText('本地 Mock 账号', { exact: false })).toBeVisible();
+  await expect(page.getByText('词库', { exact: true })).toBeVisible();
+  await expect(page.getByText('课程', { exact: true })).toBeVisible();
+  await expect(page.getByText(/partial/i)).toHaveCount(0);
+  await expect(page.getByText('黄色词汇', { exact: true })).toHaveCount(0);
+
+  const geometry = await page.evaluate(() => {
+    const scroll = document.querySelector<HTMLElement>('[data-testid="mobile-scroll"]');
+    const screen = document.querySelector<HTMLElement>('.tablet-report-screen');
+    const button = screen?.querySelector<HTMLElement>('.primary-button');
+    if (!scroll || !screen || !button) throw new Error('Missing tablet report layout.');
+    return {
+      scrollClientWidth: scroll.clientWidth,
+      scrollWidth: scroll.scrollWidth,
+      scrollClientHeight: scroll.clientHeight,
+      scrollHeight: scroll.scrollHeight,
+      buttonMinHeight: Number.parseFloat(getComputedStyle(button).minHeight),
+      documentWidth: document.documentElement.scrollWidth,
+      viewportWidth: window.innerWidth,
+      documentHeight: document.documentElement.scrollHeight,
+      viewportHeight: window.innerHeight,
+    };
+  });
+  expect(geometry.scrollWidth).toBe(geometry.scrollClientWidth);
+  expect(geometry.scrollHeight).toBeLessThanOrEqual(geometry.scrollClientHeight);
+  expect(geometry.documentWidth).toBeLessThanOrEqual(geometry.viewportWidth);
+  expect(geometry.documentHeight).toBeLessThanOrEqual(geometry.viewportHeight);
+  expect(geometry.buttonMinHeight).toBeGreaterThanOrEqual(44);
+  expect(await page.evaluate(() => JSON.stringify(Object.fromEntries(
+    Array.from({ length: localStorage.length }, (_, index) => {
+      const key = localStorage.key(index) ?? '';
+      return [key, localStorage.getItem(key)];
+    }),
+  )))).toBe(before);
 });
 
 test('selection controls expose radio semantics, navigation focus, and page help', async ({ page }) => {
