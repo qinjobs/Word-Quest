@@ -45,7 +45,7 @@
 }
 
 .tablet-device-picker button {
-  min-height: 36px;
+  min-height: 44px;
   padding: 0 12px;
   border: 0;
   border-radius: 8px;
@@ -97,6 +97,14 @@
 
 .tablet-screen .challenge-screen :is(button, input, textarea, [role="button"]):focus-visible {
   outline-color: var(--amber-400);
+}
+
+.tablet-screen .sheet-overlay {
+  z-index: 90;
+}
+
+.tablet-screen .bottom-sheet {
+  z-index: 91;
 }
 
 .tablet-portrait-status {

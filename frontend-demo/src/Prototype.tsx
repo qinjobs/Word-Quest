@@ -53,7 +53,6 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  BottomSheet,
   KeyboardInput,
   MobileScroll,
   useKeyboard,
@@ -85,7 +84,7 @@ import { calculateLearningReportMetrics } from './demo/learningReport';
 import { scoreAnswer } from './demo/scoring';
 import { clearDemoState, loadDemoState, saveDemoState } from './demo/storage';
 import type { Grade, UiId } from './demo/types';
-import { TabletShell } from './tablet/TabletShell';
+import { TabletBottomSheet, TabletShell } from './tablet/TabletShell';
 
 type Navigate = (uiId: UiId) => void;
 
@@ -939,16 +938,16 @@ export default function Prototype() {
       </MobileScroll>
       {showBottomPadding && !isKeyboardVisible ? <BottomNav active={bottomNavActive} navigate={navigate} /> : null}
       <ReviewNavigator currentUiId={currentUiId} open={reviewOpen} setOpen={setReviewOpen} inspect={inspect} />
-      <BottomSheet open={ruleSheetOpen} onOpenChange={setRuleSheetOpen} title="规则审核" description="确定性本地规则，不连接 AI。">
+      <TabletBottomSheet open={ruleSheetOpen} onOpenChange={setRuleSheetOpen} title="规则审核" description="确定性本地规则，不连接 AI。">
         <div className="sheet-review"><div><small>标准义</small><strong>勇敢的</strong></div><div><small>可接受表达</small><strong>有勇气的 | 无畏的</strong></div><div><small>冲突概念</small><strong>鲁莽的 | 害怕的</strong></div><button className="primary-button" type="button" onClick={() => { setRuleApproved(true); setRuleSheetOpen(false); }}>批准规则</button></div>
-      </BottomSheet>
-      <BottomSheet open={installSheetOpen} onOpenChange={setInstallSheetOpen} title="安装提示" description="平台入口演示，不会触发真实 PWA 安装。">
+      </TabletBottomSheet>
+      <TabletBottomSheet open={installSheetOpen} onOpenChange={setInstallSheetOpen} title="安装提示" description="平台入口演示，不会触发真实 PWA 安装。">
         <div className="sheet-review install-sheet"><DownloadIcon /><h3>选择浏览器菜单中的安装入口</h3><p>iOS 使用“添加到主屏幕”；Android 使用“安装应用”。</p><button className="primary-button" type="button" onClick={() => setInstallSheetOpen(false)}>我知道了</button></div>
-      </BottomSheet>
-      <BottomSheet open={resetSheetOpen} onOpenChange={setResetSheetOpen} title="重置 DEMO" description="此操作会清除本机演示学习进度。">
+      </TabletBottomSheet>
+      <TabletBottomSheet open={resetSheetOpen} onOpenChange={setResetSheetOpen} title="重置 DEMO" description="此操作会清除本机演示学习进度。">
         <div className="sheet-review reset-sheet"><ExclamationTriangleIcon /><h3>确认从手机号登录重新开始？</h3><p>自定义词单、10 词进度和设置会恢复为演示初始值。</p><div className="sheet-actions"><button type="button" onClick={() => setResetSheetOpen(false)}>取消</button><button className="danger-button" type="button" onClick={resetDemo}>确认重置</button></div></div>
-      </BottomSheet>
-      <BottomSheet open={exportSheetOpen} onOpenChange={setExportSheetOpen} title="本地演示数据预览" description="只读 JSON，不会上传或自动下载。">
+      </TabletBottomSheet>
+      <TabletBottomSheet open={exportSheetOpen} onOpenChange={setExportSheetOpen} title="本地演示数据预览" description="只读 JSON，不会上传或自动下载。">
         <div className="sheet-review export-sheet"><pre id="demo-json-preview">{exportPayload}</pre>{copyStatus === 'failed' ? <p role="alert">复制失败，请手动选择预览内容。</p> : null}<div className="sheet-actions"><button type="button" onClick={() => setExportSheetOpen(false)}>关闭预览</button><button className="primary-button" type="button" onClick={async () => {
           try {
             if (!navigator.clipboard?.writeText) throw new Error('Clipboard API unavailable');
@@ -970,10 +969,10 @@ export default function Prototype() {
             setCopyStatus(copied ? 'copied' : 'failed');
           }
         }}>{copyStatus === 'copied' ? '已复制' : '复制 JSON'}</button></div></div>
-      </BottomSheet>
-      <BottomSheet open={helpSheetOpen} onOpenChange={setHelpSheetOpen} title="学习说明" description={`${currentUiId} · ${screen?.title ?? 'Word Quest'}`}>
+      </TabletBottomSheet>
+      <TabletBottomSheet open={helpSheetOpen} onOpenChange={setHelpSheetOpen} title="学习说明" description={`${currentUiId} · ${screen?.title ?? 'Word Quest'}`}>
         <div className="sheet-review help-sheet"><InfoCircledIcon /><h3>本页为本地交互 DEMO</h3><p>每页固定 5 词，两页组成一个 10 词关卡。登录、语音、评分、同步和安装均为可复现的 Mock。</p><p>不连接真实短信、语音、AI 或云同步服务。</p><button className="primary-button" type="button" onClick={() => setHelpSheetOpen(false)}>关闭学习说明</button></div>
-      </BottomSheet>
+      </TabletBottomSheet>
     </TabletShell>
     </ScreenHelpContext.Provider>
   );

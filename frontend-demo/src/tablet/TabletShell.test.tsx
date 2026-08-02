@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 // @ts-expect-error This test runs in Vitest's Node process; the browser app intentionally omits Node typings.
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -149,6 +149,40 @@ describe('tablet review integration', () => {
     expect(tabletScreen.querySelector('.word-quest-app')).not.toBeNull();
   });
 
+  it('opens and closes the help sheet inside the tablet screen', async () => {
+    vi.stubGlobal('ResizeObserver', class {
+      observe() {}
+      disconnect() {}
+    });
+    vi.stubGlobal('requestAnimationFrame', vi.fn(() => 1));
+    vi.stubGlobal('cancelAnimationFrame', vi.fn());
+
+    render(
+      <MobileRuntime>
+        <Prototype />
+      </MobileRuntime>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '学习说明' }));
+
+    const tabletScreen = screen.getByTestId('tablet-screen');
+    const phoneStage = document.querySelector('.phone-stage');
+    const sheet = await screen.findByTestId('bottom-sheet');
+    const overlay = screen.getByTestId('sheet-overlay');
+
+    expect(tabletScreen.contains(sheet)).toBe(true);
+    expect(tabletScreen.contains(overlay)).toBe(true);
+    expect(phoneStage?.contains(sheet)).toBe(false);
+    expect(phoneStage?.contains(overlay)).toBe(false);
+    expect(screen.getByRole('dialog', { name: '学习说明' })).toBe(sheet);
+    expect(sheet.textContent).toContain('UI-01 · 应用启动与会话恢复');
+
+    fireEvent.click(overlay);
+
+    await waitFor(() => expect(screen.queryByTestId('bottom-sheet')).toBeNull());
+    expect(screen.queryByTestId('sheet-overlay')).toBeNull();
+  });
+
   it('defines the fixed landscape shell and narrow portrait fallback CSS', () => {
     const css = readFileSync('src/prototype.css', 'utf8').replace(/\s+/g, ' ');
 
@@ -157,5 +191,6 @@ describe('tablet review integration', () => {
     expect(css).toContain('@media (orientation: portrait) and (max-width: 900px)');
     expect(css).toMatch(/\.tablet-screen[^{}]*\{[^}]*display: none;/);
     expect(css).toMatch(/\.tablet-portrait-status[^{}]*\{[^}]*display: grid;/);
+    expect(css).toMatch(/\.tablet-device-picker button \{[^}]*min-height: 44px;/);
   });
 });
