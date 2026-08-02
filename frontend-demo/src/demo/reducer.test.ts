@@ -14,6 +14,17 @@ import {
 } from './reducer';
 
 const SESSION_STARTED_AT = '2026-08-02T08:00:00.000Z';
+const INVALID_TIMESTAMP_CASES = [
+  ['localized date', '08/02/2026'],
+  ['numeric value', 123],
+  ['date only', '2026-08-02'],
+  ['impossible calendar date', '2026-02-30T08:00:00.000Z'],
+] as const;
+const INVALID_COMPLETION_TIMESTAMP_CASES = (['ANSWER_WORD', 'REVEAL_WORD'] as const).flatMap(
+  (type) => INVALID_TIMESTAMP_CASES.map(
+    ([label, answeredAt]) => [type, label, answeredAt] as const,
+  ),
+);
 
 const createStartedState = () => demoReducer(
   demoReducer(
@@ -126,6 +137,21 @@ describe('thirty-word tablet learning state', () => {
       startedAt: SESSION_STARTED_AT,
     })).toBe(unselected);
   });
+
+  it.each(INVALID_TIMESTAMP_CASES)(
+    'rejects a %s when starting a group',
+    (_label, startedAt) => {
+      const selected = demoReducer(createInitialState(), {
+        type: 'SELECT_LIBRARY',
+        libraryId: 'grade8-s1',
+      });
+      const action = { type: 'START_GROUP', startedAt } as unknown as DemoAction;
+      const next = demoReducer(selected, action);
+
+      expect(next).toBe(selected);
+      expect(next.sessionStartedAt).toBeNull();
+    },
+  );
 
   it('does not start a group for a missing or mismatched selection tuple', () => {
     const selected = demoReducer(createInitialState(), {
@@ -387,6 +413,28 @@ describe('thirty-word tablet learning state', () => {
         expect(next.results).toEqual({});
         expect(next.activeWordId).toBe(word.id);
       }
+    },
+  );
+
+  it.each(INVALID_COMPLETION_TIMESTAMP_CASES)(
+    'ignores %s with a %s answeredAt without recording progress',
+    (type, _label, answeredAt) => {
+      const started = createStartedState();
+      const word = TABLET_GROUP_WORDS[0];
+
+      if (!word) {
+        throw new Error('The first tablet word must exist.');
+      }
+
+      const action = type === 'ANSWER_WORD'
+        ? { type, wordId: word.id, answer: acceptedAnswer(word.id), answeredAt }
+        : { type, wordId: word.id, answeredAt };
+      const next = demoReducer(started, action as unknown as DemoAction);
+
+      expect(next).toBe(started);
+      expect(next.results).toEqual({});
+      expect(next.activeWordId).toBe(word.id);
+      expect(next.wordStates[word.id]).toBe('active');
     },
   );
 

@@ -75,11 +75,16 @@ export type DemoAction =
   | { type: 'RETRY_SYNC' }
   | { type: 'RESET' };
 
-const isValidTimestamp = (value: unknown): value is string => (
-  typeof value === 'string'
-  && value.trim().length > 0
-  && Number.isFinite(Date.parse(value))
-);
+const UTC_MILLISECOND_ISO_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
+const isValidTimestamp = (value: unknown): value is string => {
+  if (typeof value !== 'string' || !UTC_MILLISECOND_ISO_PATTERN.test(value)) {
+    return false;
+  }
+
+  const parsed = new Date(value);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString() === value;
+};
 
 const hasValidGroupSelection = (state: DemoState): boolean => (
   TABLET_LIBRARIES.some((library) => library.id === state.selectedLibraryId)
