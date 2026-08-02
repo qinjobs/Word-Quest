@@ -108,7 +108,7 @@ describe('playFeedbackTone', () => {
     ).resolves.toBe(false);
   });
 
-  it('returns false when node creation fails', async () => {
+  it('closes the context before returning false when oscillator creation fails', async () => {
     const { context } = createAudioHarness();
     context.createOscillator.mockImplementation(() => {
       throw new Error('oscillator unavailable');
@@ -117,9 +117,34 @@ describe('playFeedbackTone', () => {
     await expect(
       playFeedbackTone('wrong', () => context as unknown as AudioContextLike),
     ).resolves.toBe(false);
+    expect(context.close).toHaveBeenCalledOnce();
   });
 
-  it('returns false when resuming a suspended context fails', async () => {
+  it('closes the context before returning false when gain creation fails', async () => {
+    const { context } = createAudioHarness();
+    context.createGain.mockImplementation(() => {
+      throw new Error('gain unavailable');
+    });
+
+    await expect(
+      playFeedbackTone('wrong', () => context as unknown as AudioContextLike),
+    ).resolves.toBe(false);
+    expect(context.close).toHaveBeenCalledOnce();
+  });
+
+  it('closes the context before returning false when node connection fails', async () => {
+    const { context, oscillator } = createAudioHarness();
+    oscillator.connect.mockImplementation(() => {
+      throw new Error('connection unavailable');
+    });
+
+    await expect(
+      playFeedbackTone('wrong', () => context as unknown as AudioContextLike),
+    ).resolves.toBe(false);
+    expect(context.close).toHaveBeenCalledOnce();
+  });
+
+  it('closes the context before returning false when resuming a suspended context fails', async () => {
     const { context } = createAudioHarness('suspended');
     context.resume.mockRejectedValue(new Error('resume blocked'));
 
@@ -127,6 +152,21 @@ describe('playFeedbackTone', () => {
       playFeedbackTone('correct', () => context as unknown as AudioContextLike),
     ).resolves.toBe(false);
     expect(context.createOscillator).not.toHaveBeenCalled();
+    expect(context.close).toHaveBeenCalledOnce();
+  });
+
+  it('consumes an asynchronous close failure while handling an audio setup failure', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { context } = createAudioHarness('suspended');
+    context.resume.mockRejectedValue(new Error('resume blocked'));
+    context.close.mockRejectedValue(new Error('cleanup blocked'));
+
+    await expect(
+      playFeedbackTone('correct', () => context as unknown as AudioContextLike),
+    ).resolves.toBe(false);
+    await Promise.resolve();
+    expect(context.close).toHaveBeenCalledOnce();
+    expect(warn).toHaveBeenCalledOnce();
   });
 
   it.each([

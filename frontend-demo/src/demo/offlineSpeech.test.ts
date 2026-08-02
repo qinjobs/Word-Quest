@@ -9,6 +9,15 @@ afterEach(() => {
 });
 
 describe('BrowserMockSpeechRecognizer', () => {
+  it.each([Number.NaN, Number.POSITIVE_INFINITY, -1])(
+    'rejects invalid stage delay %s at factory creation',
+    (stageDelayMs) => {
+      expect(() => createBrowserMockSpeechRecognizer({ stageDelayMs })).toThrow(
+        new RangeError('stageDelayMs must be a finite non-negative number.'),
+      );
+    },
+  );
+
   it('emits listening then transcribing before returning a successful transcript', async () => {
     const statuses: string[] = [];
     const recognizer = createBrowserMockSpeechRecognizer({
@@ -37,6 +46,26 @@ describe('BrowserMockSpeechRecognizer', () => {
       kind: 'success',
       transcript: '完全无关',
     });
+  });
+
+  it('returns a shallow fixture copy so caller mutation cannot pollute later recognition', async () => {
+    const fixture = { kind: 'success' as const, transcript: '恐龙' };
+    const recognizer = createBrowserMockSpeechRecognizer({
+      fixtures: { word: fixture },
+      stageDelayMs: 0,
+    });
+    const options = { signal: new AbortController().signal, onStatus: () => undefined };
+
+    const firstResult = await recognizer.recognize('word', options);
+    expect(firstResult).not.toBe(fixture);
+    if (firstResult.kind !== 'success') {
+      throw new Error('Expected a successful fixture result.');
+    }
+    firstResult.transcript = '已污染';
+
+    const secondResult = await recognizer.recognize('word', options);
+    expect(secondResult).toEqual({ kind: 'success', transcript: '恐龙' });
+    expect(secondResult).not.toBe(firstResult);
   });
 
   it('returns no-speech without throwing', async () => {

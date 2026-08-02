@@ -58,6 +58,10 @@ export function createBrowserMockSpeechRecognizer(
     stageDelayMs = 260,
   }: { fixtures?: FixtureMap; stageDelayMs?: number } = {},
 ): OfflineSpeechRecognizer {
+  if (!Number.isFinite(stageDelayMs) || stageDelayMs < 0) {
+    throw new RangeError('stageDelayMs must be a finite non-negative number.');
+  }
+
   return {
     async recognize(wordId, { signal, onStatus }) {
       if (signal.aborted) {
@@ -73,7 +77,7 @@ export function createBrowserMockSpeechRecognizer(
       await wait(stageDelayMs, signal);
       onStatus('transcribing');
       await wait(stageDelayMs, signal);
-      return fixture;
+      return { ...fixture };
     },
   };
 }

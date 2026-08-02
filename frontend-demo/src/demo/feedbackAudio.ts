@@ -11,22 +11,35 @@ export type AudioContextLike = Pick<
   | 'close'
 >;
 
+function safelyCloseAudioContext(context: AudioContextLike): void {
+  try {
+    void Promise.resolve(context.close()).catch((error: unknown) => {
+      console.warn('Unable to close feedback audio context.', error);
+    });
+  } catch (error) {
+    console.warn('Unable to close feedback audio context.', error);
+  }
+}
+
 export async function playFeedbackTone(
   kind: FeedbackTone,
   createContext: () => AudioContextLike = () => new AudioContext(),
 ): Promise<boolean> {
+  let context: AudioContextLike | undefined;
+
   try {
-    const context = createContext();
-    if (context.state === 'suspended') {
-      await context.resume();
+    context = createContext();
+    const activeContext = context;
+    if (activeContext.state === 'suspended') {
+      await activeContext.resume();
     }
 
-    const oscillator = context.createOscillator();
-    const gain = context.createGain();
+    const oscillator = activeContext.createOscillator();
+    const gain = activeContext.createGain();
     oscillator.connect(gain);
-    gain.connect(context.destination);
+    gain.connect(activeContext.destination);
 
-    const start = context.currentTime;
+    const start = activeContext.currentTime;
     const durationSeconds = kind === 'correct' ? 0.24 : 0.32;
     oscillator.frequency.setValueAtTime(kind === 'correct' ? 880 : 220, start);
     gain.gain.setValueAtTime(0.16, start);
@@ -35,17 +48,14 @@ export async function playFeedbackTone(
     oscillator.stop(start + durationSeconds);
 
     globalThis.setTimeout(() => {
-      try {
-        void Promise.resolve(context.close()).catch((error: unknown) => {
-          console.warn('Unable to close feedback audio context.', error);
-        });
-      } catch (error) {
-        console.warn('Unable to close feedback audio context.', error);
-      }
+      safelyCloseAudioContext(activeContext);
     }, Math.ceil(durationSeconds * 1_000) + 20);
 
     return true;
   } catch {
+    if (context) {
+      safelyCloseAudioContext(context);
+    }
     return false;
   }
 }
