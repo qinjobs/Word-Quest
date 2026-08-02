@@ -1,4 +1,4 @@
-import type { ChallengeWord, ScoreResult } from './types';
+import type { ChallengeWord, ScoreResult, TabletScoreResult } from './types';
 
 const normalizeAnswer = (value: string): string => value
   .trim()
@@ -31,4 +31,17 @@ export function scoreAnswer(word: ChallengeWord, answer: string, revealed = fals
   }
 
   return { grade: 'wrong', confidence: 0.85, matched: [], missing: [word.definition], feedback: '该释义与目标词不符。' };
+}
+
+export function scoreTabletAnswer(word: ChallengeWord, answer: string): TabletScoreResult {
+  const result = scoreAnswer(word, answer);
+  if (result.grade === 'correct') return { ...result, grade: 'correct' };
+  return {
+    ...result,
+    grade: 'wrong',
+    confidence: result.grade === 'partial' ? 0.85 : result.confidence,
+    feedback: result.grade === 'partial'
+      ? '释义不够准确，请查看标准答案。'
+      : result.feedback,
+  };
 }

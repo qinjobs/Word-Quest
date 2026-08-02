@@ -1,193 +1,363 @@
 import { describe, expect, it } from 'vitest';
-import { CHALLENGE_WORDS } from './mockData';
+import { TABLET_GROUP_WORDS, TABLET_LIBRARIES } from './tabletLibrary';
 import {
+  DAILY_GOALS,
+  GRADE_BANDS,
+  SPEECH_MODES,
+  TABLET_SPEECH_MODES,
   createInitialState,
   demoReducer,
   selectVisibleWords,
+  selectWordWindow,
   type DemoAction,
   type DemoState,
 } from './reducer';
 
-const CHALLENGE_SIZE = 10;
-const PAGE_SIZE = 5;
+const SESSION_STARTED_AT = '2026-08-02T08:00:00.000Z';
+
+const createStartedState = () => demoReducer(
+  demoReducer(
+    demoReducer(createInitialState(), { type: 'AUTHENTICATE' }),
+    { type: 'SELECT_LIBRARY', libraryId: 'grade8-s1' },
+  ),
+  { type: 'START_GROUP', startedAt: SESSION_STARTED_AT },
+);
 
 const acceptedAnswer = (wordId: string): string => {
-  const word = CHALLENGE_WORDS.find((candidate) => candidate.id === wordId);
+  const word = TABLET_GROUP_WORDS.find((candidate) => candidate.id === wordId);
 
   if (!word) {
-    throw new Error(`Challenge word ${wordId} must exist.`);
+    throw new Error(`Tablet word ${wordId} must exist.`);
   }
 
   return word.accepted[0] ?? word.definition;
 };
 
-const answerActiveWord = (state: DemoState, answer?: string): DemoState => {
+const answerActive = (state: DemoState, sequence = Object.keys(state.results).length): DemoState => {
   if (!state.activeWordId) {
-    throw new Error('An active challenge word is required.');
+    throw new Error('An active tablet word is required.');
   }
 
   return demoReducer(state, {
     type: 'ANSWER_WORD',
     wordId: state.activeWordId,
-    answer: answer ?? acceptedAnswer(state.activeWordId),
+    answer: acceptedAnswer(state.activeWordId),
+    answeredAt: new Date(Date.UTC(2026, 7, 2, 8, sequence + 1)).toISOString(),
   });
 };
 
 const answerWords = (count: number): DemoState => {
-  let state = createInitialState();
+  let state = createStartedState();
 
   for (let index = 0; index < count; index += 1) {
-    state = answerActiveWord(state);
+    state = answerActive(state, index);
   }
 
   return state;
 };
 
-describe('five-word challenge state machine', () => {
-  it('starts with exactly three deterministic pending sync events', () => {
+describe('thirty-word tablet learning state', () => {
+  it('creates the schema v2 default state with one active word and 29 unseen words', () => {
     const state = createInitialState();
 
-    expect(state.pendingSync).toBe(3);
-    expect(demoReducer(state, { type: 'RETRY_SYNC' }).pendingSync).toBe(0);
-    expect(demoReducer(demoReducer(state, { type: 'RETRY_SYNC' }), { type: 'RETRY_SYNC' }).pendingSync).toBe(0);
-  });
-
-  it('starts with the first challenge word active and the remaining nine unseen', () => {
-    const state = createInitialState();
-    const challenge = CHALLENGE_WORDS.slice(0, CHALLENGE_SIZE);
-
-    expect(state.activeWordId).toBe('w0001');
-    expect(state.wordStates.w0001).toBe('active');
-    expect(challenge.slice(1).map((word) => state.wordStates[word.id])).toEqual(
-      Array(CHALLENGE_SIZE - 1).fill('unseen'),
+    expect(state).toMatchObject({
+      schemaVersion: 2,
+      authenticated: false,
+      onboardingComplete: false,
+      selectedLibraryId: null,
+      selectedUnitId: null,
+      selectedGroupId: null,
+      sessionStartedAt: null,
+      gradeBand: '初中',
+      dailyGoal: 30,
+      speechMode: 'offline',
+      activeWordId: 'g8s1-0001',
+      lastCompletedWordId: null,
+      results: {},
+      levelComplete: false,
+      pendingSync: 3,
+    });
+    expect(Object.keys(state.wordStates)).toHaveLength(30);
+    expect(state.wordStates['g8s1-0001']).toBe('active');
+    expect(TABLET_GROUP_WORDS.slice(1).map((word) => state.wordStates[word.id])).toEqual(
+      Array(29).fill('unseen'),
     );
-    expect(state.levelComplete).toBe(false);
   });
 
-  it('returns exactly five words for both challenge pages', () => {
-    const firstPage = createInitialState();
-    const unlockedSecondPage = answerWords(PAGE_SIZE);
-    const secondPage = demoReducer(unlockedSecondPage, { type: 'GO_TO_WORD_PAGE', page: 1 });
+  it.each(TABLET_LIBRARIES.map((library) => library.id))(
+    'selects supported library %s and resolves the first unit and group',
+    (libraryId) => {
+      const state = demoReducer(createInitialState(), { type: 'SELECT_LIBRARY', libraryId });
 
-    expect(selectVisibleWords(firstPage)).toEqual(CHALLENGE_WORDS.slice(0, PAGE_SIZE));
-    expect(selectVisibleWords(firstPage)).toHaveLength(PAGE_SIZE);
-    expect(selectVisibleWords(secondPage)).toEqual(CHALLENGE_WORDS.slice(PAGE_SIZE, CHALLENGE_SIZE));
-    expect(selectVisibleWords(secondPage)).toHaveLength(PAGE_SIZE);
+      expect(state).toMatchObject({
+        selectedLibraryId: libraryId,
+        selectedUnitId: 'grade8-s1-unit1',
+        selectedGroupId: 'grade8-s1-unit1-group1',
+        onboardingComplete: true,
+      });
+    },
+  );
+
+  it('ignores unsupported library IDs at runtime', () => {
+    const initial = createInitialState();
+    const action = { type: 'SELECT_LIBRARY', libraryId: 'unsupported-library' } as unknown as DemoAction;
+
+    expect(demoReducer(initial, action)).toBe(initial);
   });
 
-  it.each([
-    ['correct', 'range', '范围', 'correct'],
-    ['partial', 'range', '一片区域', 'partial'],
-    ['wrong', 'range', '偏见', 'wrong'],
-  ] as const)('records a %s result and advances to the next word', (_label, lemma, answer, grade) => {
-    const firstWord = CHALLENGE_WORDS.find((word) => word.lemma === lemma);
-    const secondWord = CHALLENGE_WORDS[1];
-
-    if (!firstWord || !secondWord) {
-      throw new Error('The first two challenge words must exist.');
-    }
-
-    const next = demoReducer(createInitialState(), {
-      type: 'ANSWER_WORD',
-      wordId: firstWord.id,
-      answer,
+  it('starts a selected group once with a valid ISO timestamp', () => {
+    const selected = demoReducer(createInitialState(), {
+      type: 'SELECT_LIBRARY',
+      libraryId: 'grade8-s1',
+    });
+    const invalid = demoReducer(selected, { type: 'START_GROUP', startedAt: 'not-a-timestamp' });
+    const started = demoReducer(selected, { type: 'START_GROUP', startedAt: SESSION_STARTED_AT });
+    const duplicate = demoReducer(started, {
+      type: 'START_GROUP',
+      startedAt: '2026-08-02T09:00:00.000Z',
     });
 
-    expect(next.wordStates[firstWord.id]).toBe(grade);
-    expect(next.results[firstWord.id]?.grade).toBe(grade);
-    expect(next.activeWordId).toBe(secondWord.id);
-    expect(next.wordStates[secondWord.id]).toBe('active');
+    expect(invalid).toBe(selected);
+    expect(started.sessionStartedAt).toBe(SESSION_STARTED_AT);
+    expect(duplicate).toBe(started);
+    const unselected = createInitialState();
+    expect(demoReducer(unselected, {
+      type: 'START_GROUP',
+      startedAt: SESSION_STARTED_AT,
+    })).toBe(unselected);
   });
 
-  it('does not mutate the prior state while recording an answer', () => {
+  it('selects the previous, current, and next word at every boundary', () => {
     const initial = createInitialState();
-    const next = answerActiveWord(initial);
+    const nearFinal = answerWords(28);
+    const final = answerActive(nearFinal, 28);
+    const complete = answerActive(final, 29);
+
+    expect(selectWordWindow(initial)).toEqual([
+      undefined,
+      TABLET_GROUP_WORDS[0],
+      TABLET_GROUP_WORDS[1],
+    ]);
+    expect(selectWordWindow(nearFinal)).toEqual([
+      TABLET_GROUP_WORDS[27],
+      TABLET_GROUP_WORDS[28],
+      TABLET_GROUP_WORDS[29],
+    ]);
+    expect(selectWordWindow(final)).toEqual([
+      TABLET_GROUP_WORDS[28],
+      TABLET_GROUP_WORDS[29],
+      undefined,
+    ]);
+    expect(selectWordWindow(complete)).toEqual([undefined, undefined, undefined]);
+  });
+
+  it('records a binary tablet result and advances exactly one active word immutably', () => {
+    const initial = createStartedState();
+    const firstWord = TABLET_GROUP_WORDS[0];
+    const secondWord = TABLET_GROUP_WORDS[1];
+    const answeredAt = '2026-08-02T08:01:00.000Z';
+
+    if (!firstWord || !secondWord) {
+      throw new Error('The first two tablet words must exist.');
+    }
+
+    const next = demoReducer(initial, {
+      type: 'ANSWER_WORD',
+      wordId: firstWord.id,
+      answer: firstWord.accepted[0] ?? firstWord.definition,
+      answeredAt,
+    });
 
     expect(next).not.toBe(initial);
-    expect(initial.wordStates.w0001).toBe('active');
+    expect(initial.wordStates[firstWord.id]).toBe('active');
     expect(initial.results).toEqual({});
+    expect(next.results[firstWord.id]).toEqual({
+      wordId: firstWord.id,
+      grade: 'correct',
+      answeredAt,
+      confidence: 0.95,
+      matched: [firstWord.accepted[0] ?? firstWord.definition],
+      missing: [],
+      feedback: '回答正确。',
+    });
+    expect(next.wordStates[firstWord.id]).toBe('correct');
+    expect(next.lastCompletedWordId).toBe(firstWord.id);
+    expect(next.activeWordId).toBe(secondWord.id);
+    expect(next.wordStates[secondWord.id]).toBe('active');
+    expect(next.wordStates[TABLET_GROUP_WORDS[2]?.id ?? '']).toBe('unseen');
+    expect(Object.keys(next.results)).toHaveLength(1);
+    expect(next.results[firstWord.id]).not.toHaveProperty('answer');
+    expect(next.results[firstWord.id]).not.toHaveProperty('transcript');
+    expect(next.results[firstWord.id]).not.toHaveProperty('audio');
   });
 
-  it('reveals only the active word and advances to the next word', () => {
-    const initial = createInitialState();
-    const firstWordId = initial.activeWordId;
+  it('records a former legacy partial phrase as wrong in tablet progression', () => {
+    const initial = createStartedState();
+    const wordId = initial.activeWordId;
 
-    if (!firstWordId) {
-      throw new Error('The first challenge word must be active.');
+    if (!wordId) {
+      throw new Error('The first tablet word must be active.');
     }
 
-    const next = demoReducer(initial, { type: 'REVEAL_WORD', wordId: firstWordId });
+    const next = demoReducer(initial, {
+      type: 'ANSWER_WORD',
+      wordId,
+      answer: '一片区域',
+      answeredAt: '2026-08-02T08:01:00.000Z',
+    });
 
-    expect(next.wordStates[firstWordId]).toBe('revealed');
-    expect(next.results[firstWordId]?.grade).toBe('revealed');
-    expect(next.activeWordId).toBe(CHALLENGE_WORDS[1]?.id);
+    expect(next.wordStates[wordId]).toBe('wrong');
+    expect(next.results[wordId]).toMatchObject({ wordId, grade: 'wrong' });
   });
 
-  it('keeps the second page locked until the first five words are complete', () => {
-    const initial = createInitialState();
-    const locked = demoReducer(initial, { type: 'GO_TO_WORD_PAGE', page: 1 });
-    const fourAnswers = answerWords(PAGE_SIZE - 1);
-    const stillLocked = demoReducer(fourAnswers, { type: 'GO_TO_WORD_PAGE', page: 1 });
-    const fiveAnswers = answerWords(PAGE_SIZE);
-    const unlocked = demoReducer(fiveAnswers, { type: 'GO_TO_WORD_PAGE', page: 1 });
+  it('reveals the active word with the student-facing result contract', () => {
+    const initial = createStartedState();
+    const word = TABLET_GROUP_WORDS[0];
+    const answeredAt = '2026-08-02T08:01:00.000Z';
 
-    expect(locked).toBe(initial);
-    expect(stillLocked).toBe(fourAnswers);
-    expect(unlocked.wordPage).toBe(1);
-  });
-
-  it('completes the level only after all ten words are complete', () => {
-    const nineAnswers = answerWords(CHALLENGE_SIZE - 1);
-    const tenAnswers = answerActiveWord(nineAnswers);
-
-    expect(nineAnswers.levelComplete).toBe(false);
-    expect(nineAnswers.activeWordId).toBe(CHALLENGE_WORDS[CHALLENGE_SIZE - 1]?.id);
-    expect(tenAnswers.levelComplete).toBe(true);
-    expect(tenAnswers.activeWordId).toBeNull();
-    expect(Object.keys(tenAnswers.results)).toHaveLength(CHALLENGE_SIZE);
-  });
-
-  it('ignores answers for non-active and already completed words', () => {
-    const initial = createInitialState();
-    const inactiveWord = CHALLENGE_WORDS[1];
-
-    if (!inactiveWord) {
-      throw new Error('A second challenge word must exist.');
+    if (!word) {
+      throw new Error('The first tablet word must exist.');
     }
 
-    const ignoredInactive = demoReducer(initial, {
+    const next = demoReducer(initial, {
+      type: 'REVEAL_WORD',
+      wordId: word.id,
+      answeredAt,
+    });
+
+    expect(next.results[word.id]).toEqual({
+      wordId: word.id,
+      grade: 'revealed',
+      answeredAt,
+      confidence: 1,
+      matched: [],
+      missing: [word.definition],
+      feedback: '已查看答案，下一次请独立作答。',
+    });
+    expect(next.wordStates[word.id]).toBe('revealed');
+    expect(next.lastCompletedWordId).toBe(word.id);
+    expect(next.activeWordId).toBe(TABLET_GROUP_WORDS[1]?.id);
+  });
+
+  it('ignores malformed callbacks without changing the state reference or counts', () => {
+    const initial = createStartedState();
+    const activeWord = TABLET_GROUP_WORDS[0];
+    const inactiveWord = TABLET_GROUP_WORDS[1];
+
+    if (!activeWord || !inactiveWord) {
+      throw new Error('The first two tablet words must exist.');
+    }
+
+    const invalidAnswerTime = demoReducer(initial, {
+      type: 'ANSWER_WORD',
+      wordId: activeWord.id,
+      answer: acceptedAnswer(activeWord.id),
+      answeredAt: 'invalid',
+    });
+    const missingAnswerTime = demoReducer(initial, {
+      type: 'ANSWER_WORD',
+      wordId: activeWord.id,
+      answer: acceptedAnswer(activeWord.id),
+    } as DemoAction);
+    const invalidRevealTime = demoReducer(initial, {
+      type: 'REVEAL_WORD',
+      wordId: activeWord.id,
+      answeredAt: 'invalid',
+    });
+    const inactiveAnswer = demoReducer(initial, {
       type: 'ANSWER_WORD',
       wordId: inactiveWord.id,
       answer: acceptedAnswer(inactiveWord.id),
+      answeredAt: '2026-08-02T08:02:00.000Z',
     });
-    const answeredFirst = answerActiveWord(initial);
-    const ignoredCompleted = demoReducer(answeredFirst, {
-      type: 'ANSWER_WORD',
-      wordId: 'w0001',
-      answer: '偏见',
+    const inactiveReveal = demoReducer(initial, {
+      type: 'REVEAL_WORD',
+      wordId: inactiveWord.id,
+      answeredAt: '2026-08-02T08:02:00.000Z',
     });
 
-    expect(ignoredInactive).toBe(initial);
-    expect(ignoredCompleted).toBe(answeredFirst);
-    expect(ignoredCompleted.wordStates.w0001).toBe('correct');
+    expect(invalidAnswerTime).toBe(initial);
+    expect(missingAnswerTime).toBe(initial);
+    expect(invalidRevealTime).toBe(initial);
+    expect(inactiveAnswer).toBe(initial);
+    expect(inactiveReveal).toBe(initial);
+    expect(Object.keys(initial.results)).toHaveLength(0);
   });
 
-  it('ignores reveal requests for a non-active word', () => {
-    const initial = createInitialState();
-    const inactiveWordId = CHALLENGE_WORDS[1]?.id;
+  it('ignores duplicate callbacks and already completed word actions', () => {
+    const initial = createStartedState();
+    const completed = answerActive(initial, 0);
+    const completedWordId = TABLET_GROUP_WORDS[0]?.id;
 
-    if (!inactiveWordId) {
-      throw new Error('A second challenge word must exist.');
+    if (!completedWordId) {
+      throw new Error('The first tablet word must exist.');
     }
 
-    expect(demoReducer(initial, { type: 'REVEAL_WORD', wordId: inactiveWordId })).toBe(initial);
+    const duplicateAnswer = demoReducer(completed, {
+      type: 'ANSWER_WORD',
+      wordId: completedWordId,
+      answer: '错误答案',
+      answeredAt: '2026-08-02T08:02:00.000Z',
+    });
+    const duplicateReveal = demoReducer(completed, {
+      type: 'REVEAL_WORD',
+      wordId: completedWordId,
+      answeredAt: '2026-08-02T08:02:00.000Z',
+    });
+
+    expect(duplicateAnswer).toBe(completed);
+    expect(duplicateReveal).toBe(completed);
+    expect(Object.keys(completed.results)).toHaveLength(1);
+    expect(completed.results[completedWordId]?.grade).toBe('correct');
   });
 
-  it('supports authentication, onboarding preferences, sync retry, and reset actions', () => {
-    let state = demoReducer(createInitialState(), { type: 'AUTHENTICATE' });
-    state = demoReducer(state, { type: 'SET_GRADE_BAND', gradeBand: '初中' });
+  it('completes only on the thirtieth result without any partial state or result', () => {
+    const twentyNine = answerWords(29);
+    const complete = answerActive(twentyNine, 29);
+
+    expect(twentyNine.levelComplete).toBe(false);
+    expect(twentyNine.activeWordId).toBe(TABLET_GROUP_WORDS[29]?.id);
+    expect(Object.keys(twentyNine.results)).toHaveLength(29);
+    expect(complete.levelComplete).toBe(true);
+    expect(complete.activeWordId).toBeNull();
+    expect(complete.lastCompletedWordId).toBe(TABLET_GROUP_WORDS[29]?.id);
+    expect(Object.keys(complete.results)).toHaveLength(30);
+    expect(Object.values(complete.wordStates)).not.toContain('partial');
+    expect(Object.values(complete.results).map((result) => result.grade)).not.toContain('partial');
+
+    const afterCompletion = demoReducer(complete, {
+      type: 'ANSWER_WORD',
+      wordId: TABLET_GROUP_WORDS[29]?.id ?? '',
+      answer: acceptedAnswer(TABLET_GROUP_WORDS[29]?.id ?? ''),
+      answeredAt: '2026-08-02T09:00:00.000Z',
+    });
+    expect(afterCompletion).toBe(complete);
+  });
+});
+
+describe('preferences, authentication, sync, and reset', () => {
+  it('exposes offline as the only speech mode and rejects legacy or unknown modes', () => {
+    expect(TABLET_SPEECH_MODES).toEqual(['offline']);
+    expect(SPEECH_MODES).toEqual(['hybrid', 'online', 'offline']);
+
+    const initial = createInitialState();
+    for (const speechMode of ['hybrid', 'online', 'unknown']) {
+      expect(demoReducer(initial, {
+        type: 'SET_SPEECH_MODE',
+        speechMode,
+      } as DemoAction)).toBe(initial);
+    }
+    expect(demoReducer(initial, { type: 'SET_SPEECH_MODE', speechMode: 'offline' })).toBe(initial);
+  });
+
+  it('supports grade, daily goal, auth, legacy onboarding review, and sync actions', () => {
+    expect(GRADE_BANDS).toEqual(['小学', '初中', '高中']);
+    expect(DAILY_GOALS).toEqual([10, 15, 20, 30]);
+
+    let state = createInitialState();
+    state = demoReducer(state, { type: 'AUTHENTICATE' });
+    state = demoReducer(state, { type: 'SET_GRADE_BAND', gradeBand: '高中' });
     state = demoReducer(state, { type: 'SET_DAILY_GOAL', dailyGoal: 20 });
-    state = demoReducer(state, { type: 'SET_SPEECH_MODE', speechMode: 'offline' });
     state = demoReducer(state, { type: 'COMPLETE_ONBOARDING' });
     state = demoReducer(state, { type: 'RETRY_SYNC' });
     state = demoReducer(state, { type: 'QUEUE_SYNC_EVENT' });
@@ -196,37 +366,23 @@ describe('five-word challenge state machine', () => {
     expect(state).toMatchObject({
       authenticated: true,
       onboardingComplete: true,
-      gradeBand: '初中',
+      gradeBand: '高中',
       dailyGoal: 20,
       speechMode: 'offline',
       pendingSync: 2,
     });
+    expect(demoReducer(state, { type: 'AUTHENTICATE' })).toBe(state);
+    expect(demoReducer(state, { type: 'COMPLETE_ONBOARDING' })).toBe(state);
 
-    state = demoReducer(state, { type: 'RETRY_SYNC' });
-    expect(state.pendingSync).toBe(0);
-    expect(demoReducer(state, { type: 'RESET' })).toEqual(createInitialState());
-  });
-
-  it('signs out without discarding local learning preferences or progress', () => {
-    let state = demoReducer(createInitialState(), { type: 'AUTHENTICATE' });
-    state = demoReducer(state, { type: 'SET_GRADE_BAND', gradeBand: '初中' });
-    state = demoReducer(state, { type: 'SET_DAILY_GOAL', dailyGoal: 20 });
-    state = demoReducer(state, { type: 'COMPLETE_ONBOARDING' });
-    state = answerActiveWord(state);
-
-    const signedOut = demoReducer(state, { type: 'SIGN_OUT' } as DemoAction);
-
-    expect(signedOut).toEqual({ ...state, authenticated: false });
-    expect(signedOut.onboardingComplete).toBe(true);
-    expect(signedOut.gradeBand).toBe('初中');
-    expect(signedOut.dailyGoal).toBe(20);
-    expect(signedOut.results).toEqual(state.results);
+    const retried = demoReducer(state, { type: 'RETRY_SYNC' });
+    expect(retried.pendingSync).toBe(0);
+    expect(demoReducer(retried, { type: 'RETRY_SYNC' })).toBe(retried);
+    expect(demoReducer(retried, { type: 'RESET' })).toEqual(createInitialState());
   });
 
   it.each([
     { type: 'SET_GRADE_BAND', gradeBand: '大学' },
     { type: 'SET_DAILY_GOAL', dailyGoal: 25 },
-    { type: 'SET_SPEECH_MODE', speechMode: 'unknown' },
   ])('ignores unsupported preference action $type', (action) => {
     const initial = createInitialState();
 
@@ -240,5 +396,35 @@ describe('five-word challenge state machine', () => {
 
     expect(next).toBe(saturated);
     expect(next.pendingSync).toBe(Number.MAX_SAFE_INTEGER);
+  });
+
+  it('signs out without discarding selections, preferences, or progress', () => {
+    const progressed = answerActive(createStartedState(), 0);
+    const signedOut = demoReducer(progressed, { type: 'SIGN_OUT' });
+
+    expect(signedOut).toEqual({ ...progressed, authenticated: false });
+    expect(signedOut.selectedLibraryId).toBe('grade8-s1');
+    expect(signedOut.gradeBand).toBe('初中');
+    expect(signedOut.dailyGoal).toBe(30);
+    expect(signedOut.results).toEqual(progressed.results);
+    expect(demoReducer(signedOut, { type: 'SIGN_OUT' })).toBe(signedOut);
+  });
+});
+
+describe('deprecated five-word page compatibility', () => {
+  it('exposes only the first ten tablet words without changing thirty-word progression', () => {
+    const initial = createStartedState();
+    const locked = demoReducer(initial, { type: 'GO_TO_WORD_PAGE', page: 1 });
+    const fiveAnswered = answerWords(5);
+    const secondPage = demoReducer(fiveAnswered, { type: 'GO_TO_WORD_PAGE', page: 1 });
+
+    expect(selectVisibleWords(initial)).toEqual(TABLET_GROUP_WORDS.slice(0, 5));
+    expect(locked).toBe(initial);
+    expect(selectVisibleWords(secondPage)).toEqual(TABLET_GROUP_WORDS.slice(5, 10));
+    expect(secondPage.wordPage).toBe(1);
+    expect(secondPage.activeWordId).toBe(TABLET_GROUP_WORDS[5]?.id);
+    expect(Object.keys(secondPage.results)).toHaveLength(5);
+    expect(secondPage.wordStates).toEqual(fiveAnswered.wordStates);
+    expect(secondPage.results).toBe(fiveAnswered.results);
   });
 });

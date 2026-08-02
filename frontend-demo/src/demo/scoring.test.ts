@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CHALLENGE_WORDS } from './mockData';
-import { scoreAnswer } from './scoring';
-import type { Grade, ScoreResult } from './types';
+import { scoreAnswer, scoreTabletAnswer } from './scoring';
+import type { Grade, ScoreResult, TabletScoreResult } from './types';
 
 const range = CHALLENGE_WORDS.find((word) => word.lemma === 'range');
 
@@ -64,5 +64,43 @@ describe('scoreAnswer', () => {
     expectResultContract(scoreAnswer(range, '一片区域'), 'partial', ['一片区域'], ['范围；一系列']);
     expectResultContract(scoreAnswer(range, '偏见'), 'wrong', ['偏见'], ['范围；一系列']);
     expectResultContract(scoreAnswer(range, '', true), 'revealed', [], ['范围；一系列']);
+  });
+});
+
+describe('scoreTabletAnswer', () => {
+  const expectBinaryGrade = (result: TabletScoreResult) => {
+    expect(['correct', 'wrong']).toContain(result.grade);
+    expect(result.grade).not.toBe('partial');
+    expect(result.grade).not.toBe('revealed');
+  };
+
+  it('converts a legacy partial phrase to wrong in the tablet flow', () => {
+    const result = scoreTabletAnswer(range, '一片区域');
+
+    expect(result).toMatchObject({
+      grade: 'wrong',
+      confidence: 0.85,
+      matched: ['一片区域'],
+      missing: ['范围；一系列'],
+      feedback: '释义不够准确，请查看标准答案。',
+    });
+    expectBinaryGrade(result);
+  });
+
+  it('keeps an accepted answer correct', () => {
+    const result = scoreTabletAnswer(range, '范围');
+
+    expect(result).toMatchObject({ grade: 'correct', matched: ['范围'], missing: [] });
+    expectBinaryGrade(result);
+  });
+
+  it.each([
+    ['a conflicting answer', '偏见'],
+    ['an unrelated answer', '天气'],
+  ])('keeps %s wrong', (_label, answer) => {
+    const result = scoreTabletAnswer(range, answer);
+
+    expect(result.grade).toBe('wrong');
+    expectBinaryGrade(result);
   });
 });
