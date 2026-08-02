@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 // @ts-expect-error This test runs in Vitest's Node process; the browser app intentionally omits Node typings.
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -181,6 +182,58 @@ describe('tablet review integration', () => {
 
     await waitFor(() => expect(screen.queryByTestId('bottom-sheet')).toBeNull());
     expect(screen.queryByTestId('sheet-overlay')).toBeNull();
+  });
+
+  it('restores focus to the help trigger after Escape closes the sheet', async () => {
+    vi.stubGlobal('ResizeObserver', class {
+      observe() {}
+      disconnect() {}
+    });
+    vi.stubGlobal('requestAnimationFrame', vi.fn(() => 1));
+    vi.stubGlobal('cancelAnimationFrame', vi.fn());
+    const user = userEvent.setup();
+
+    render(
+      <MobileRuntime>
+        <Prototype />
+      </MobileRuntime>,
+    );
+
+    const trigger = screen.getByRole('button', { name: '学习说明' });
+    await user.click(trigger);
+    await screen.findByRole('dialog', { name: '学习说明' });
+    expect(document.activeElement).not.toBe(trigger);
+
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '学习说明' })).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+  });
+
+  it('restores focus to the help trigger after an overlay click closes the sheet', async () => {
+    vi.stubGlobal('ResizeObserver', class {
+      observe() {}
+      disconnect() {}
+    });
+    vi.stubGlobal('requestAnimationFrame', vi.fn(() => 1));
+    vi.stubGlobal('cancelAnimationFrame', vi.fn());
+    const user = userEvent.setup();
+
+    render(
+      <MobileRuntime>
+        <Prototype />
+      </MobileRuntime>,
+    );
+
+    const trigger = screen.getByRole('button', { name: '学习说明' });
+    await user.click(trigger);
+    await screen.findByRole('dialog', { name: '学习说明' });
+    expect(document.activeElement).not.toBe(trigger);
+
+    await user.click(screen.getByTestId('sheet-overlay'));
+
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '学习说明' })).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
   });
 
   it('defines the fixed landscape shell and narrow portrait fallback CSS', () => {

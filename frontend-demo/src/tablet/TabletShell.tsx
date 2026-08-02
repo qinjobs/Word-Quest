@@ -72,6 +72,13 @@ function useTabletPortal() {
   return portal;
 }
 
+function canRestoreFocus(element: Element | null): element is HTMLElement {
+  return element instanceof HTMLElement
+    && element.isConnected
+    && element.tabIndex >= 0
+    && !element.matches('[disabled], [aria-disabled="true"], [hidden]');
+}
+
 export function TabletShell({ children }: PropsWithChildren) {
   const [presetId, setPresetId] = useState<TabletPresetId>('ipad-landscape');
   const preset = PRESETS[presetId];
@@ -165,6 +172,7 @@ export function TabletBottomSheet({
 }: TabletBottomSheetProps) {
   const portal = useTabletPortal();
   const keyboard = useKeyboard();
+  const triggerRef = useRef<Element | null>(null);
 
   useEffect(() => {
     if (open) keyboard.hide();
@@ -190,6 +198,15 @@ export function TabletBottomSheet({
             className="bottom-sheet"
             data-testid="bottom-sheet"
             style={{ bottom: 0, maxHeight }}
+            onOpenAutoFocus={() => {
+              triggerRef.current = document.activeElement;
+            }}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              const trigger = triggerRef.current;
+              triggerRef.current = null;
+              if (canRestoreFocus(trigger)) trigger.focus({ preventScroll: true });
+            }}
           >
             <div className="sheet-handle-zone" aria-hidden="true">
               <div className="sheet-handle" />
