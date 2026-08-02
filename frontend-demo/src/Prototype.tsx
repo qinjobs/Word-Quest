@@ -320,7 +320,7 @@ function AuthScreens({ uiId, state, dispatch, navigate, reviewDirect }: {
   if (uiId === 'UI-02') {
     const login = () => {
       if (account !== 'student01' || password !== '123456') {
-        setError('账号或密码错误');
+        setError('账号或密码错误。');
         return;
       }
       setError('');
@@ -334,7 +334,7 @@ function AuthScreens({ uiId, state, dispatch, navigate, reviewDirect }: {
       login();
     };
     return (
-      <section className="auth-screen tablet-login-screen">
+      <section className="auth-screen tablet-login-screen tablet-login-layout">
         <AppHeader uiId={uiId} title="账号登录" />
         <div className="auth-intro tablet-login-intro"><span className="brand-mark"><ReaderIcon /></span><p className="eyebrow">联赢智学</p><h1>欢迎来到联赢智学</h1><p>把每个词，学得更扎实</p></div>
         <div className="tablet-login-form">
@@ -371,7 +371,7 @@ function AuthScreens({ uiId, state, dispatch, navigate, reviewDirect }: {
           {TABLET_LIBRARIES.map((library) => (
             <button
               aria-pressed={state.selectedLibraryId === library.id}
-              className={state.selectedLibraryId === library.id ? 'is-selected' : ''}
+              className={`tablet-library-card${state.selectedLibraryId === library.id ? ' is-selected' : ''}`}
               type="button"
               key={library.id}
               onClick={() => selectLibrary(library.id)}
@@ -427,12 +427,12 @@ function TodayScreens({ uiId, state, dispatch, navigate }: {
     };
     return (
       <section className="standard-screen level-preview tablet-group-preview">
-        <AppHeader uiId={uiId} title="30 词学习组预览" onBack={() => navigate('UI-04')} />
+        <AppHeader uiId={uiId} title="30词学习组预览" onBack={() => navigate('UI-04')} />
         <div className="tablet-preview-heading">
           <div className="selected-library-card"><span><ReaderIcon /></span><div><small>已选词库</small><strong>{selectedLibrary.name}</strong><p>{selectedLibrary.sourceLabel} · {selectedLibrary.totalWords} 词</p></div><CheckCircledIcon /></div>
           <div className="preview-title"><p className="eyebrow">UNIT 1 · GROUP 1</p><h1>{GRADE8_UNIT1_GROUP1.unitTitle}</h1><div><span>第1组</span><span>30 个待学词</span></div><p>第1单元中的第1个学习组</p></div>
         </div>
-        <div className="word-preview-list tablet-word-preview" aria-label="30 词预览">{TABLET_GROUP_WORDS.map((word, index) => <span data-testid="preview-word" key={word.id}><small>{String(index + 1).padStart(2, '0')}</small><strong>{word.lemma}</strong></span>)}</div>
+        <div className="word-preview-list tablet-word-preview tablet-preview-grid" aria-label="30 词预览">{TABLET_GROUP_WORDS.map((word, index) => <span data-testid="preview-word" key={word.id}><small>{String(index + 1).padStart(2, '0')}</small><strong>{word.lemma}</strong></span>)}</div>
         {selectedLibrary.mockOnly ? <p className="mock-note tablet-mock-disclosure"><InfoCircledIcon />本地 Mock：暂用八年级上册第1组演示，完整词库尚未导入</p> : null}
         <div className="tablet-preview-actions"><button className="outline-button" type="button" onClick={() => navigate('UI-04')}>返回重选</button><PrimaryButton onClick={startGroup}><PlayIcon />开始第1组</PrimaryButton></div>
       </section>

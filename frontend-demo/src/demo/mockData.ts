@@ -31,7 +31,7 @@ export const SCREEN_CATALOG: ScreenCatalogItem[] = [
   { uiId: 'UI-05', title: '每日词量设置', group: 'auth', stateKey: 'daily-goal' },
   { uiId: 'UI-06', title: '设备能力检测', group: 'auth', stateKey: 'capabilities-intro' },
   { uiId: 'UI-07', title: '今日首页', group: 'today', stateKey: 'today-home' },
-  { uiId: 'UI-08', title: '30 词学习组预览', group: 'today', stateKey: 'group-preview' },
+  { uiId: 'UI-08', title: '30词学习组预览', group: 'today', stateKey: 'group-preview' },
   { uiId: 'UI-09', title: '离线语音作答', group: 'learning', stateKey: 'challenge-idle' },
   { uiId: 'UI-10', title: '录音中', group: 'learning', stateKey: 'challenge-recording' },
   { uiId: 'UI-11', title: '语音转写中', group: 'learning', stateKey: 'challenge-transcribing' },

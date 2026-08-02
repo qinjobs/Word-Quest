@@ -406,7 +406,8 @@ h2 {
   padding: 18px 0 8px;
 }
 
-.tablet-login-screen {
+.tablet-login-layout {
+  display: flex;
   align-items: center;
   background:
     radial-gradient(circle at 78% 28%, rgba(54, 212, 122, 0.12), transparent 26%),
@@ -454,7 +455,7 @@ h2 {
   gap: 16px;
 }
 
-.tablet-library-grid button {
+.tablet-library-card {
   position: relative;
   display: grid;
   min-height: 182px;
@@ -470,7 +471,7 @@ h2 {
   box-shadow: 0 10px 28px rgba(5, 46, 38, 0.07);
 }
 
-.tablet-library-grid button.is-selected {
+.tablet-library-card.is-selected {
   border-color: var(--green-700);
   background: #edfbf3;
   box-shadow: inset 0 0 0 1px var(--green-700), 0 12px 30px rgba(5, 46, 38, 0.1);
@@ -519,7 +520,7 @@ h2 {
   font-weight: 800;
 }
 
-.tablet-library-grid button > svg:last-child {
+.tablet-library-card > svg:last-child {
   position: absolute;
   top: 22px;
   right: 20px;
@@ -1175,7 +1176,8 @@ h2 {
   font-size: 12px;
 }
 
-.tablet-word-preview {
+.tablet-preview-grid {
+  display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 8px;
 }
@@ -1211,7 +1213,8 @@ h2 {
 }
 
 @media (max-width: 1050px), (max-height: 650px) {
-  .tablet-word-preview {
+  .tablet-preview-grid {
+    display: grid;
     grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 4px;
   }
