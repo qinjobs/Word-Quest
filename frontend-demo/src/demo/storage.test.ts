@@ -181,6 +181,38 @@ describe('demo state storage v2', () => {
     });
   });
 
+  it('does not recover authentication from legacy when an invalid v2 snapshot is present', () => {
+    const storage = new MemoryStorage();
+    vi.stubGlobal('localStorage', storage);
+    store(storage, STORAGE_KEY, { schemaVersion: 99, authenticated: false });
+    store(storage, LEGACY_KEY, { authenticated: true });
+
+    const snapshot = loadDemoStateSnapshot(createInitialState());
+
+    expect(snapshot.status).toBe('reset');
+    expect(snapshot.state.authenticated).toBe(false);
+    expect(snapshot.state.selectedLibraryId).toBeNull();
+  });
+
+  it('safely retains strict authentication from an invalid v2 snapshot itself', () => {
+    const storage = new MemoryStorage();
+    vi.stubGlobal('localStorage', storage);
+    store(storage, STORAGE_KEY, { schemaVersion: 99, authenticated: true });
+    store(storage, LEGACY_KEY, { authenticated: false });
+
+    const snapshot = loadDemoStateSnapshot(createInitialState());
+
+    expect(snapshot.status).toBe('reset');
+    expect(snapshot.state).toMatchObject({
+      authenticated: true,
+      selectedLibraryId: 'grade8-s1',
+      selectedUnitId: GRADE8_UNIT1_GROUP1.unitId,
+      selectedGroupId: GRADE8_UNIT1_GROUP1.id,
+      sessionStartedAt: null,
+      results: {},
+    });
+  });
+
   it.each([
     ['malformed JSON', '{bad json'],
     ['null', null],
@@ -348,6 +380,32 @@ describe('demo state storage v2', () => {
       state: createInitialState(),
       status: 'reset',
     });
+  });
+
+  it('rejects semantically invalid states without overwriting the last valid snapshot', () => {
+    const storage = new MemoryStorage();
+    vi.stubGlobal('localStorage', storage);
+    const state = answerWords(2);
+    expect(saveDemoState(state)).toBe(true);
+    const original = storage.values.get(STORAGE_KEY);
+    const firstId = TABLET_GROUP_WORDS[0]?.id;
+    if (!original || !firstId) {
+      throw new Error('A valid snapshot and first tablet word must exist.');
+    }
+
+    const missingWordStates = { ...state.wordStates };
+    delete missingWordStates[firstId];
+    const invalidStates: DemoState[] = [
+      { ...state, selectedUnitId: 'wrong-unit' },
+      { ...state, wordStates: missingWordStates },
+      { ...state, wordStates: { ...state.wordStates, [firstId]: 'unseen' } },
+      { ...state, sessionStartedAt: '2026-08-02T08:00:00Z' },
+    ];
+
+    for (const invalidState of invalidStates) {
+      expect(saveDemoState(invalidState)).toBe(false);
+      expect(storage.values.get(STORAGE_KEY)).toBe(original);
+    }
   });
 
   it.each([

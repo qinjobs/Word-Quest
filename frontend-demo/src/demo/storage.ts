@@ -284,11 +284,6 @@ const parseStoredValue = (value: string): unknown => {
 export function loadDemoStateSnapshot(fallback: DemoState): DemoStateSnapshot {
   try {
     const storedV2 = localStorage.getItem(KEY);
-    const storedLegacy = localStorage.getItem(LEGACY_KEY);
-    if (storedV2 === null && storedLegacy === null) {
-      return { state: fallback, status: 'empty' };
-    }
-
     if (storedV2 !== null) {
       const parsedV2 = parseStoredValue(storedV2);
       const normalized = normalizeState(parsedV2);
@@ -296,13 +291,16 @@ export function loadDemoStateSnapshot(fallback: DemoState): DemoStateSnapshot {
         return { state: normalized, status: 'loaded' };
       }
 
-      const legacy = storedLegacy === null ? undefined : parseStoredValue(storedLegacy);
-      const authenticated = (isRecord(parsedV2) && parsedV2.authenticated === true)
-        || (isRecord(legacy) && legacy.authenticated === true);
+      const authenticated = isRecord(parsedV2) && parsedV2.authenticated === true;
       return { state: safeAuthenticatedRecovery(fallback, authenticated), status: 'reset' };
     }
 
-    const legacy = storedLegacy === null ? undefined : parseStoredValue(storedLegacy);
+    const storedLegacy = localStorage.getItem(LEGACY_KEY);
+    if (storedLegacy === null) {
+      return { state: fallback, status: 'empty' };
+    }
+
+    const legacy = parseStoredValue(storedLegacy);
     const authenticated = isRecord(legacy) && legacy.authenticated === true;
     return { state: safeAuthenticatedRecovery(fallback, authenticated), status: 'reset' };
   } catch {
@@ -354,6 +352,10 @@ export function saveDemoState(state: DemoState): boolean {
       levelComplete: state.levelComplete,
       pendingSync: state.pendingSync,
     };
+
+    if (!normalizeState(persisted)) {
+      return false;
+    }
 
     localStorage.setItem(KEY, JSON.stringify(persisted));
     return true;
