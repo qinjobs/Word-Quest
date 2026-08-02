@@ -31,3 +31,32 @@ export interface ScoreResult {
   missing: string[];
   feedback: string;
 }
+
+export type TabletLibraryId = 'grade8-s1' | 'core-seed-500' | 'school-extension';
+
+export type TabletAnswerGrade = 'correct' | 'wrong' | 'revealed';
+
+export type TabletScoreResult = Omit<ScoreResult, 'grade'> & { grade: 'correct' | 'wrong' };
+
+export interface TabletAnswerResult extends Omit<ScoreResult, 'grade'> {
+  wordId: string;
+  grade: TabletAnswerGrade;
+  answeredAt: string;
+}
+
+export interface TabletLibraryCard {
+  id: TabletLibraryId;
+  name: string;
+  sourceLabel: string;
+  totalWords: number;
+  unitCount: number;
+  mockOnly: boolean;
+}
+
+export interface StudyGroup {
+  id: string;
+  unitId: string;
+  unitTitle: string;
+  order: number;
+  wordIds: string[];
+}
