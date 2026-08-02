@@ -18,6 +18,7 @@ describe('tablet study library', () => {
     );
 
     expect(GRADE8_UNIT1_GROUP1.wordIds).toEqual(expectedWordIds);
+    expect(GRADE8_UNIT1_GROUP1.wordIds).toEqual(TABLET_GROUP_WORDS.map((word) => word.id));
     expect(new Set(GRADE8_UNIT1_GROUP1.wordIds).size).toBe(30);
   });
 
@@ -37,7 +38,11 @@ describe('tablet study library', () => {
   it('chunks sixty-one word IDs into two full groups and a remainder', () => {
     const wordIds = Array.from({ length: 61 }, (_, index) => `word-${index + 1}`);
 
-    expect(chunkWordIds(wordIds).map((group) => group.length)).toEqual([30, 30, 1]);
+    expect(chunkWordIds(wordIds)).toEqual([
+      wordIds.slice(0, 30),
+      wordIds.slice(30, 60),
+      wordIds.slice(60),
+    ]);
   });
 
   it('exposes the three tablet libraries with only grade eight as production data', () => {
