@@ -192,6 +192,101 @@ test('review UI-09 and UI-17 use immutable read-only fixtures', async ({ page })
   expect(await page.evaluate(() => localStorage.getItem('word-quest-demo-state-v2'))).toBe(before);
 });
 
+test('UI-31 presents answer feedback as a fixed capability instead of an ineffective toggle', async ({ page }) => {
+  await page.goto('/?review=1');
+  await openUi(page, 'UI-31');
+
+  await expect(page.getByText('作答后图标与提示音', { exact: true })).toBeVisible();
+  await expect(page.getByText('固定开启', { exact: true })).toBeVisible();
+  await expect(page.locator('.locked-setting').filter({ hasText: '固定开启' }).locator('svg')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: '答案后立即反馈' })).toHaveCount(0);
+  await expect(page.getByText('已关闭', { exact: true })).toHaveCount(0);
+});
+
+test('UI-32 voice preview page action returns cleanly and can start a fresh preview', async ({ page }) => {
+  await page.goto('/?review=1');
+  await openUi(page, 'UI-32');
+  const before = await page.evaluate(() => localStorage.getItem('word-quest-demo-state-v2'));
+
+  await page.getByRole('button', { name: '体验离线语音 Mock' }).click();
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-10');
+  await expect(page.getByTestId('voice-preview-catalog')).toContainText('只读状态预览');
+  await page.getByRole('button', { name: '返回设备设置' }).click();
+
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-32');
+  await expect(page.getByRole('button', { name: '体验离线语音 Mock' })).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('word-quest-demo-state-v2'))).toBe(before);
+
+  await page.getByRole('button', { name: '体验离线语音 Mock' }).click();
+  await expect(page.getByTestId('voice-preview-catalog')).toBeVisible();
+  await page.getByRole('button', { name: '返回设备设置' }).click();
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-32');
+});
+
+test('UI-32 voice preview AppHeader back clears preview mode', async ({ page }) => {
+  await page.goto('/?review=1');
+  await openUi(page, 'UI-32');
+
+  await page.getByRole('button', { name: '体验离线语音 Mock' }).click();
+  await expect(page.getByTestId('voice-preview-catalog')).toBeVisible();
+  await page.getByRole('button', { name: '返回', exact: true }).click();
+
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-32');
+  await page.getByRole('button', { name: '体验离线语音 Mock' }).click();
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-10');
+  await expect(page.getByTestId('voice-preview-catalog')).toBeVisible();
+});
+
+test('aborted non-DOM recognition errors are ignored after leaving UI-09', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'DOMException', {
+      configurable: true,
+      value: function MockDOMException(message = '', name = 'Error') {
+        const error = new Error(message);
+        error.name = name;
+        return error;
+      },
+    });
+  });
+  const consoleErrors: string[] = [];
+  page.on('console', (message) => {
+    if (message.type() === 'error') consoleErrors.push(message.text());
+  });
+  await enterTabletChallenge(page);
+
+  await page.getByRole('button', { name: '作答', exact: true }).click();
+  await expect(page.getByText('正在聆听', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '返回', exact: true }).click();
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-08');
+  await page.waitForTimeout(700);
+
+  expect(consoleErrors.filter((message) => message.includes('Offline speech Mock failed.'))).toEqual([]);
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-08');
+});
+
+test.describe('Task7 reduced motion', () => {
+  test.use({ reducedMotion: 'reduce' });
+
+  test('removes motion while retaining muted adjacent cards and visible feedback', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await enterTabletChallenge(page);
+
+    const cardStyles = await page.locator('.tablet-word-card').evaluateAll((cards) => cards.map((card) => {
+      const style = getComputedStyle(card);
+      return { opacity: style.opacity, transitionProperty: style.transitionProperty };
+    }));
+    expect(cardStyles).toEqual([
+      { opacity: '0.58', transitionProperty: 'none' },
+      { opacity: '1', transitionProperty: 'none' },
+      { opacity: '0.58', transitionProperty: 'none' },
+    ]);
+
+    await page.getByRole('button', { name: '作答', exact: true }).click();
+    await expect(page.getByTestId('instant-feedback')).toBeVisible();
+    await expect(page.getByTestId('instant-feedback')).toHaveCSS('opacity', '1');
+  });
+});
+
 function parseRgb(color: string): [number, number, number] {
   const channels = color.match(/[\d.]+/g)?.slice(0, 3).map(Number);
   if (!channels || channels.length !== 3 || channels.some((channel) => !Number.isFinite(channel))) {
@@ -277,13 +372,6 @@ test('custom word survives reload and damaged custom storage falls back safely',
 
 test('core demo controls expose observable local behavior', async ({ page }) => {
   await page.goto('/?review=1');
-  await openUi(page, 'UI-31');
-  const feedbackToggle = page.getByRole('button', { name: '答案后立即反馈' });
-  await expect(feedbackToggle).toHaveAttribute('aria-pressed', 'true');
-  await feedbackToggle.click();
-  await expect(feedbackToggle).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.getByText('已关闭')).toBeVisible();
-
   await openUi(page, 'UI-34');
   await page.getByRole('button', { name: '查看 JSON 预览' }).click();
   await expect(page.getByRole('dialog')).toContainText('"dailyGoal"');
