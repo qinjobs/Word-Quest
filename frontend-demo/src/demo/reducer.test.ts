@@ -127,6 +127,37 @@ describe('thirty-word tablet learning state', () => {
     })).toBe(unselected);
   });
 
+  it('does not start a group for a missing or mismatched selection tuple', () => {
+    const selected = demoReducer(createInitialState(), {
+      type: 'SELECT_LIBRARY',
+      libraryId: 'grade8-s1',
+    });
+    const inconsistentStates: Array<readonly [string, DemoState]> = [
+      ['missing library', { ...selected, selectedLibraryId: null }],
+      [
+        'mismatched library',
+        {
+          ...selected,
+          selectedLibraryId: 'unsupported-library' as DemoState['selectedLibraryId'],
+        },
+      ],
+      ['missing unit', { ...selected, selectedUnitId: null }],
+      ['mismatched unit', { ...selected, selectedUnitId: 'another-unit' }],
+      ['missing group', { ...selected, selectedGroupId: null }],
+      ['mismatched group', { ...selected, selectedGroupId: 'another-group' }],
+    ];
+
+    for (const [_label, state] of inconsistentStates) {
+      const next = demoReducer(state, {
+        type: 'START_GROUP',
+        startedAt: SESSION_STARTED_AT,
+      });
+
+      expect(next).toBe(state);
+      expect(next.sessionStartedAt).toBeNull();
+    }
+  });
+
   it('selects the previous, current, and next word at every boundary', () => {
     const initial = createInitialState();
     const nearFinal = answerWords(28);
@@ -283,6 +314,81 @@ describe('thirty-word tablet learning state', () => {
     expect(inactiveReveal).toBe(initial);
     expect(Object.keys(initial.results)).toHaveLength(0);
   });
+
+  it.each(['ANSWER_WORD', 'REVEAL_WORD'] as const)(
+    'ignores %s when any required selection field is missing',
+    (type) => {
+      const started = createStartedState();
+      const word = TABLET_GROUP_WORDS[0];
+
+      if (!word) {
+        throw new Error('The first tablet word must exist.');
+      }
+
+      const incompleteSelections: DemoState[] = [
+        { ...started, selectedLibraryId: null },
+        { ...started, selectedUnitId: null },
+        { ...started, selectedGroupId: null },
+      ];
+
+      for (const state of incompleteSelections) {
+        const action: DemoAction = type === 'ANSWER_WORD'
+          ? {
+              type,
+              wordId: word.id,
+              answer: acceptedAnswer(word.id),
+              answeredAt: '2026-08-02T08:01:00.000Z',
+            }
+          : {
+              type,
+              wordId: word.id,
+              answeredAt: '2026-08-02T08:01:00.000Z',
+            };
+        const next = demoReducer(state, action);
+
+        expect(next).toBe(state);
+        expect(next.results).toEqual({});
+        expect(next.activeWordId).toBe(word.id);
+      }
+    },
+  );
+
+  it.each(['ANSWER_WORD', 'REVEAL_WORD'] as const)(
+    'ignores %s when the group session is missing or invalid',
+    (type) => {
+      const started = createStartedState();
+      const word = TABLET_GROUP_WORDS[0];
+
+      if (!word) {
+        throw new Error('The first tablet word must exist.');
+      }
+
+      const invalidSessions: DemoState[] = [
+        { ...started, sessionStartedAt: null },
+        { ...started, sessionStartedAt: 'invalid-session-time' },
+      ];
+
+      for (const state of invalidSessions) {
+        const action: DemoAction = type === 'ANSWER_WORD'
+          ? {
+              type,
+              wordId: word.id,
+              answer: acceptedAnswer(word.id),
+              answeredAt: '2026-08-02T08:01:00.000Z',
+            }
+          : {
+              type,
+              wordId: word.id,
+              answeredAt: '2026-08-02T08:01:00.000Z',
+            };
+        const next = demoReducer(state, action);
+
+        expect(next).toBe(state);
+        expect(next.results).toEqual({});
+        expect(next.activeWordId).toBe(word.id);
+      }
+    },
+  );
 
   it('ignores duplicate callbacks and already completed word actions', () => {
     const initial = createStartedState();

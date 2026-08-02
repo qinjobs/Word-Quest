@@ -81,6 +81,12 @@ const isValidTimestamp = (value: unknown): value is string => (
   && Number.isFinite(Date.parse(value))
 );
 
+const hasValidGroupSelection = (state: DemoState): boolean => (
+  TABLET_LIBRARIES.some((library) => library.id === state.selectedLibraryId)
+  && state.selectedUnitId === GRADE8_UNIT1_GROUP1.unitId
+  && state.selectedGroupId === GRADE8_UNIT1_GROUP1.id
+);
+
 const isCompleted = (state: TabletWordState): boolean => state !== 'unseen' && state !== 'active';
 
 const firstLegacyPageComplete = (state: DemoState): boolean => LEGACY_PAGE_WORDS
@@ -106,7 +112,7 @@ const completeActiveWord = (
   state: DemoState,
   result: TabletAnswerResult,
 ): DemoState => {
-  if (state.selectedGroupId !== GRADE8_UNIT1_GROUP1.id
+  if (!hasValidGroupSelection(state)
     || !isValidTimestamp(state.sessionStartedAt)
     || state.activeWordId !== result.wordId
     || state.wordStates[result.wordId] !== 'active'
@@ -224,7 +230,7 @@ export function demoReducer(state: DemoState, action: DemoAction): DemoState {
       };
     }
     case 'START_GROUP':
-      if (state.selectedGroupId !== GRADE8_UNIT1_GROUP1.id
+      if (!hasValidGroupSelection(state)
         || state.sessionStartedAt !== null
         || !isValidTimestamp(action.startedAt)) {
         return state;
@@ -252,7 +258,9 @@ export function demoReducer(state: DemoState, action: DemoAction): DemoState {
       }
       return { ...state, wordPage: action.page };
     case 'ANSWER_WORD': {
-      if (!isValidTimestamp(action.answeredAt)
+      if (!hasValidGroupSelection(state)
+        || !isValidTimestamp(state.sessionStartedAt)
+        || !isValidTimestamp(action.answeredAt)
         || state.activeWordId !== action.wordId
         || state.wordStates[action.wordId] !== 'active') {
         return state;
@@ -270,7 +278,9 @@ export function demoReducer(state: DemoState, action: DemoAction): DemoState {
       });
     }
     case 'REVEAL_WORD': {
-      if (!isValidTimestamp(action.answeredAt)
+      if (!hasValidGroupSelection(state)
+        || !isValidTimestamp(state.sessionStartedAt)
+        || !isValidTimestamp(action.answeredAt)
         || state.activeWordId !== action.wordId
         || state.wordStates[action.wordId] !== 'active') {
         return state;
