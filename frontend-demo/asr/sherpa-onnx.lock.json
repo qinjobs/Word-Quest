@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "runtime": {
+    "version": "1.13.4",
+    "sourceCommit": "142807252687d81b40d6315f23470a1512a00de3",
+    "license": "Apache-2.0",
+    "androidArchive": {
+      "fileName": "sherpa-onnx-v1.13.4-android.tar.bz2",
+      "sizeBytes": 45068327,
+      "sha256": "7983fc3de23f6e64148f2fb05fa94a2efaa8c0516cc1573383dc5c7d4d2a43b0",
+      "urls": [
+        "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.4/sherpa-onnx-v1.13.4-android.tar.bz2"
+      ]
+    }
+  },
+  "model": {
+    "id": "streaming-zipformer-zh-14m-int8-2023-02-23",
+    "sourceRevision": "204ad334e2e683fd295359930cc16fc0432a23ac",
+    "license": "Apache-2.0",
+    "language": [
+      "zh-CN"
+    ],
+    "sampleRate": 16000,
+    "files": [
+      {
+        "name": "encoder.onnx",
+        "sourceName": "encoder-epoch-99-avg-1.int8.onnx",
+        "sizeBytes": 21621684,
+        "sha256": "1c556ea57cec304e55ec4b72e52c1cc098bb01476ed7d90f3de939fe126487b1"
+      },
+      {
+        "name": "decoder.onnx",
+        "sourceName": "decoder-epoch-99-avg-1.int8.onnx",
+        "sizeBytes": 1888682,
+        "sha256": "22f123bb8cba9b38974b3df18a3f45e7081f4985ebb2e075d9f21f618c468bbf"
+      },
+      {
+        "name": "joiner.onnx",
+        "sourceName": "joiner-epoch-99-avg-1.int8.onnx",
+        "sizeBytes": 1795562,
+        "sha256": "a7cf9d82757bdcf786059454495a9ca95e4bd7347f72473fc08d794475c36169"
+      },
+      {
+        "name": "tokens.txt",
+        "sourceName": "tokens.txt",
+        "sizeBytes": 48697,
+        "sha256": "8b294db9045d6e5f94647f4c1eec1af4da143a75053c399611444b378ff966ac"
+      }
+    ],
+    "selfTest": {
+      "sourceName": "test_wavs/0.wav",
+      "sizeBytes": 179646,
+      "sha256": "668bf8df51a10027b84d5d8816a1ce11ae93545538dc05cfe2aa6811d399c250",
+      "expectedTranscript": "对我做了介绍那么我想说的是大家如果对我的研究感兴趣"
+    }
+  },
+  "build": {
+    "emscriptenImage": "emscripten/emsdk:4.0.23@sha256:86537645c51e44899812d29820ee3b64b96c321ebb2aba4416a04ceeb1bcde62"
+  }
+}
