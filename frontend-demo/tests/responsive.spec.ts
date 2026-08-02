@@ -196,6 +196,70 @@ for (const device of DEVICES) {
     await expectVisibleButtonsMeetTouchTarget(page, 7);
     await expectNoHorizontalOverflow(page);
   });
+
+  test(`${device.label} BASE UI-23 and UI-24 keep form state and primary actions clear of the tablet keyboard`, async ({ page }) => {
+    const expectNoErrors = watchPageErrors(page);
+    await page.goto('/?review=1');
+    await selectDevice(page, device);
+
+    await openUi(page, 'UI-23');
+    const listName = page.getByLabel('词单名称');
+    await listName.fill('课堂重点词');
+    await expect(listName).toHaveValue('课堂重点词');
+    await expect(page.getByTestId('keyboard-dock')).toHaveAttribute('data-visible', 'true');
+    await expect(page.getByTestId('tablet-keyboard')).toBeVisible();
+    await expect(page.getByRole('navigation', { name: '主导航' })).toHaveCount(0);
+    await page.getByRole('button', { name: '返回', exact: true }).click();
+    await expect(page.getByTestId('current-ui-id')).toHaveText('UI-20');
+    await expect(page.getByTestId('keyboard-dock')).toHaveAttribute('data-visible', 'false');
+    await expect(page.getByTestId('tablet-keyboard')).toHaveCount(0);
+    await expect(page.getByRole('navigation', { name: '主导航' })).toBeVisible();
+    await openUi(page, 'UI-23');
+    await expect(listName).toHaveValue('课堂重点词');
+
+    await openUi(page, 'UI-24');
+    const lemma = page.getByLabel('英文单词');
+    const definition = page.getByLabel('中文标准义');
+    await lemma.fill('harbor');
+    await definition.fill('港口');
+    await expect(lemma).toHaveValue('harbor');
+    await expect(definition).toHaveValue('港口');
+    await expect(page.getByTestId('keyboard-dock')).toHaveAttribute('data-visible', 'true');
+    await expect(page.getByTestId('tablet-keyboard')).toBeVisible();
+    await expect(page.getByRole('navigation', { name: '主导航' })).toHaveCount(0);
+
+    await expect.poll(async () => {
+      const [scrollBox, keyboardBox] = await Promise.all([
+        page.getByTestId('mobile-scroll').boundingBox(),
+        page.getByTestId('tablet-keyboard').boundingBox(),
+      ]);
+      return scrollBox !== null
+        && keyboardBox !== null
+        && scrollBox.y + scrollBox.height <= keyboardBox.y + 1;
+    }, { message: 'scroll viewport must settle above the tablet keyboard' }).toBe(true);
+
+    const saveWord = page.getByRole('button', { name: '保存单词' });
+    await saveWord.scrollIntoViewIfNeeded();
+    await expectTouchTarget(saveWord);
+    const [actionBox, keyboardBox] = await Promise.all([
+      saveWord.boundingBox(),
+      page.getByTestId('tablet-keyboard').boundingBox(),
+    ]);
+    expect(actionBox, 'UI-24 primary action must render').not.toBeNull();
+    expect(keyboardBox, 'virtual keyboard must render').not.toBeNull();
+    expect(actionBox!.y + actionBox!.height, 'UI-24 primary action must stay above the keyboard')
+      .toBeLessThanOrEqual(keyboardBox!.y + 1);
+
+    await page.getByRole('button', { name: '返回', exact: true }).click();
+    await expect(page.getByTestId('current-ui-id')).toHaveText('UI-20');
+    await expect(page.getByTestId('keyboard-dock')).toHaveAttribute('data-visible', 'false');
+    await expect(page.getByTestId('tablet-keyboard')).toHaveCount(0);
+    await expect(page.getByRole('navigation', { name: '主导航' })).toBeVisible();
+    await openUi(page, 'UI-24');
+    await expect(lemma).toHaveValue('harbor');
+    await expect(definition).toHaveValue('港口');
+    expectNoErrors();
+  });
 }
 
 test('1024x600 scales both frames fully into view and keeps UI-08/UI-09 usable', async ({ page }) => {

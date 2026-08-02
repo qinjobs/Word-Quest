@@ -37,6 +37,7 @@ All six core screens were checked on both presets. No content clipping, horizont
 - Every visible in-screen button has a CSS border-box width and height of at least 44 px.
 - Historical UI-03/UI-05/UI-06 and UI-10 through UI-16 remain catalog-only; the account-login business path visits only UI-02 -> UI-04 -> UI-08 -> UI-09.
 - Refresh restoration, the 30-word invariant, immutable direct-review fixtures, voice preview, no-speech/unavailable/audio-blocked paths, duplicate answer suppression, and reduced motion are covered.
+- BASE UI-23/UI-24 form state, visible tablet keyboard, hidden/restored root navigation, and UI-24 primary-action keyboard clearance are covered on both presets.
 
 ## Offline and Mock boundary
 
@@ -48,7 +49,7 @@ All six core screens were checked on both presets. No content clipping, horizont
 
 ## Visual evidence
 
-Evidence directory: `output/playwright/task9/`
+以下为本地未跟踪 QA 证据，保留于当前工作副本，不随仓库分发。证据目录 `output/playwright/task9/` 及下列路径仍可在本 worktree 直接核验。
 
 - iPad core: `ipad-ui-02.png`, `ipad-ui-04.png`, `ipad-ui-08.png`, `ipad-ui-09.png`, `ipad-ui-17.png`, `ipad-ui-18.png`
 - Android core: `android-ui-02.png`, `android-ui-04.png`, `android-ui-08.png`, `android-ui-09.png`, `android-ui-17.png`, `android-ui-18.png`
@@ -80,8 +81,8 @@ Each screenshot was opened at original resolution and inspected. The correct/wro
 - `npm run check:runtime`: 28 protected files passed.
 - `npm run test:unit`: 12 files, 168 tests passed.
 - `npm run test:sites`: 4 passed, 0 failed.
-- `npm run test:e2e`: 57 passed, 0 failed.
+- `npm run test:e2e`: 59 passed, 0 failed.
 - `npm run build`: 521 modules transformed; Sites output prepared.
-- Non-blocking warning: the 552.19 kB minified JavaScript chunk exceeds Vite's 500 kB advisory threshold.
+- Non-blocking warning: the 552.94 kB minified JavaScript chunk exceeds Vite's 500 kB advisory threshold.
 
 final result: passed

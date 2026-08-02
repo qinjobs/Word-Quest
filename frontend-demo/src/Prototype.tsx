@@ -300,6 +300,34 @@ function PrimaryButton({ children, onClick, disabled = false, className = '' }: 
   return <button className={`primary-button ${className}`} type="button" onClick={onClick} disabled={disabled}>{children}</button>;
 }
 
+function TabletKeyboardSurface({ height, onDismiss }: { height: number; onDismiss: () => void }) {
+  const rows = [
+    ['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P'],
+    ['A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L'],
+    ['Z', 'X', 'C', 'V', 'B', 'N', 'M'],
+  ];
+  return (
+    <section
+      className="tablet-keyboard-surface"
+      data-testid="tablet-keyboard"
+      aria-label="本地虚拟键盘"
+      style={{ height }}
+    >
+      <div className="tablet-keyboard-toolbar">
+        <span><KeyboardIcon />本地虚拟键盘 · Mock</span>
+        <button type="button" onClick={onDismiss}>完成</button>
+      </div>
+      <div className="tablet-keyboard-rows" aria-hidden="true">
+        {rows.map((row) => (
+          <div key={row.join('')}>
+            {row.map((key) => <span key={key}>{key}</span>)}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function AuthScreens({ uiId, state, dispatch, navigate, reviewDirect }: {
   uiId: UiId;
   state: DemoState;
@@ -1009,7 +1037,7 @@ function GlobalScreens({ uiId, state, dispatch, navigate, openInstallSheet, revi
 
 export default function Prototype() {
   const keyboard = useKeyboard();
-  const { isKeyboardVisible } = useKeyboardInsets();
+  const { bottomInset, isKeyboardVisible } = useKeyboardInsets();
   const [initialCustom] = useState(() => loadCustomUiState());
   const [initialSnapshot] = useState(() => loadDemoStateSnapshot(createInitialState()));
   const [state, dispatch] = useReducer(demoReducer, initialSnapshot.state);
@@ -1117,6 +1145,7 @@ export default function Prototype() {
         </main>
       </MobileScroll>
       {showBottomPadding && !isKeyboardVisible ? <BottomNav active={bottomNavActive} navigate={navigate} /> : null}
+      {isKeyboardVisible ? <TabletKeyboardSurface height={bottomInset} onDismiss={keyboard.hide} /> : null}
       <ReviewNavigator currentUiId={currentUiId} open={reviewOpen} setOpen={setReviewOpen} inspect={inspect} />
       <TabletBottomSheet open={ruleSheetOpen} onOpenChange={setRuleSheetOpen} title="规则审核" description="确定性本地规则，不连接 AI。">
         <div className="sheet-review"><div><small>标准义</small><strong>勇敢的</strong></div><div><small>可接受表达</small><strong>有勇气的 | 无畏的</strong></div><div><small>冲突概念</small><strong>鲁莽的 | 害怕的</strong></div><button className="primary-button" type="button" onClick={() => { setRuleApproved(true); setRuleSheetOpen(false); }}>批准规则</button></div>

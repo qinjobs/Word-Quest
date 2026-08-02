@@ -107,6 +107,77 @@
   z-index: 91;
 }
 
+.tablet-keyboard-surface {
+  position: absolute;
+  z-index: 70;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: grid;
+  min-height: 250px;
+  grid-template-rows: 48px minmax(0, 1fr);
+  gap: 10px;
+  padding: 10px 32px 16px;
+  border-top: 1px solid #b7c2bd;
+  background: linear-gradient(180deg, #e6ebe8, #d2d9d5);
+  box-shadow: 0 -14px 34px rgba(5, 46, 38, 0.16);
+}
+
+.tablet-keyboard-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  color: #52665f;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.tablet-keyboard-toolbar > span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.tablet-keyboard-toolbar button {
+  min-width: 88px;
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1px solid #aab7b1;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.82);
+  color: var(--green-900);
+  font-weight: 850;
+}
+
+.tablet-keyboard-rows {
+  display: grid;
+  width: min(980px, 100%);
+  justify-self: center;
+  align-content: stretch;
+  gap: 7px;
+}
+
+.tablet-keyboard-rows > div {
+  display: flex;
+  justify-content: center;
+  gap: 7px;
+}
+
+.tablet-keyboard-rows span {
+  display: grid;
+  min-width: 54px;
+  flex: 1 1 0;
+  place-items: center;
+  border: 1px solid rgba(5, 46, 38, 0.12);
+  border-radius: 9px;
+  background: #fff;
+  color: #294a40;
+  box-shadow: 0 2px 0 rgba(5, 46, 38, 0.13);
+  font-size: 13px;
+  font-weight: 750;
+}
+
 .tablet-portrait-status {
   display: none;
 }
