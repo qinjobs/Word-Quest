@@ -676,6 +676,25 @@ test('an unacknowledged completed report resumes UI-18 then acknowledgement pers
   await expect(page.getByTestId('current-ui-id')).toHaveText('UI-19');
 });
 
+test('acknowledged completion stays complete from Today and returns to UI-19', async ({ page }) => {
+  await enterCompletedBusinessState(page, false);
+  await page.getByRole('button', { name: '完成并返回今日' }).click();
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-19');
+
+  await page.reload();
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-19');
+  await page.getByRole('button', { name: '今日', exact: true }).click();
+
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-07');
+  await expect(page.getByRole('heading', { name: '今日任务已完成' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '开始闯关' })).toHaveCount(0);
+  await expect(page.getByTestId('current-ui-id')).not.toHaveText(/UI-0[89]/);
+
+  await page.getByRole('button', { name: '返回学习报告' }).click();
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-19');
+  await expect(page.getByRole('heading', { name: '今天的 30 个词已完成' })).toBeVisible();
+});
+
 test('thirty-word report opens after completing the group with 不会', async ({ page }) => {
   test.setTimeout(60_000);
   await enterTabletChallenge(page);

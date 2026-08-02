@@ -216,6 +216,7 @@ export function demoReducer(state: DemoState, action: DemoAction): DemoState {
     }
     case 'START_GROUP':
       if (!hasValidGroupSelection(state)
+        || state.levelComplete
         || state.sessionStartedAt !== null
         || !isValidTimestamp(action.startedAt)) {
         return state;

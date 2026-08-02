@@ -520,7 +520,12 @@ function TodayScreens({ uiId, state, dispatch, navigate, reviewDirect }: {
         </section>
       );
     }
+    const completedDestination: UiId = state.reportAcknowledged ? 'UI-19' : 'UI-18';
     const startGroup = () => {
+      if (!reviewDirect && state.levelComplete) {
+        navigate(completedDestination);
+        return;
+      }
       if (!selectedLibrary) {
         navigate('UI-04');
         return;
@@ -529,6 +534,20 @@ function TodayScreens({ uiId, state, dispatch, navigate, reviewDirect }: {
       navigate('UI-09');
     };
     const backToLibraries = () => navigate('UI-04');
+    if (!reviewDirect && state.levelComplete) {
+      return (
+        <section className="standard-screen level-preview tablet-group-preview today-complete">
+          <AppHeader uiId={uiId} title="30词学习组预览" onBack={() => navigate('UI-07')} />
+          <div className="success-orbit"><CheckIcon /></div>
+          <p className="eyebrow">GROUP COMPLETE</p>
+          <h1>本学习组已完成</h1>
+          <p>{state.reportAcknowledged ? '完成记录已确认，可返回查看学习报告。' : '学习报告尚未确认，请先查看本组结果。'}</p>
+          <PrimaryButton onClick={() => navigate(completedDestination)}>
+            {state.reportAcknowledged ? '返回学习报告' : '查看学习报告'}
+          </PrimaryButton>
+        </section>
+      );
+    }
     return (
       <section className="standard-screen level-preview tablet-group-preview">
         <AppHeader uiId={uiId} title="30词学习组预览" onBack={backToLibraries} />
@@ -551,6 +570,22 @@ function TodayScreens({ uiId, state, dispatch, navigate, reviewDirect }: {
         <div className="success-orbit"><CheckIcon /></div><p className="eyebrow">DAILY GOAL</p><h1>今天的 {GROUP_WORD_COUNT} 个词已完成</h1><p>连续学习 8 天。明天会根据本地演示规则安排复习。</p>
         <div className="streak-card"><span>连续学习</span><strong>8 天</strong><small>比昨天多完成 {GROUP_WORD_COUNT} 词</small></div>
         <PrimaryButton onClick={() => navigate('UI-27')}>查看学习进度</PrimaryButton>
+      </section>
+    );
+  }
+
+  if (state.levelComplete) {
+    const completedDestination: UiId = state.reportAcknowledged ? 'UI-19' : 'UI-18';
+    return (
+      <section className="standard-screen today-complete">
+        <AppHeader uiId={uiId} title="今日首页" />
+        <div className="success-orbit"><CheckIcon /></div>
+        <p className="eyebrow">DAILY GOAL</p>
+        <h1>今日任务已完成</h1>
+        <p>{state.reportAcknowledged ? `今天的 ${GROUP_WORD_COUNT} 个词已全部完成，可随时返回查看学习报告。` : '学习报告已生成，请查看并确认本组结果。'}</p>
+        <PrimaryButton onClick={() => navigate(completedDestination)}>
+          {state.reportAcknowledged ? '返回学习报告' : '查看学习报告'}
+        </PrimaryButton>
       </section>
     );
   }

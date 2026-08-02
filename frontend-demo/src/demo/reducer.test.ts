@@ -137,6 +137,16 @@ describe('thirty-word tablet learning state', () => {
     })).toBe(unselected);
   });
 
+  it('does not restart a completed group even if its session timestamp is absent', () => {
+    const complete = answerWords(30);
+    const completeWithoutTimestamp = { ...complete, sessionStartedAt: null };
+
+    expect(demoReducer(completeWithoutTimestamp, {
+      type: 'START_GROUP',
+      startedAt: '2026-08-02T09:00:00.000Z',
+    })).toBe(completeWithoutTimestamp);
+  });
+
   it.each(INVALID_TIMESTAMP_CASES)(
     'rejects a %s when starting a group',
     (_label, startedAt) => {
