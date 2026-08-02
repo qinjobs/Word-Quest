@@ -1,7 +1,7 @@
 # Word Quest 安卓平板与 iPad 横屏评审 DEMO 设计规格
 
 - 日期：2026-08-02
-- 状态：交互与架构方案已获用户确认，书面规格待用户复核
+- 状态：交互、架构与书面规格已获用户确认
 - 实施方式：在现有 `frontend-demo` 内原位重构为横屏版
 - 目标设备：Android Tablet、iPad
 - 目标：将现有手机竖屏评审 DEMO 改造成平板横屏版本，并建立正式版接入 sherpa-onnx 离线语音识别的稳定边界
@@ -366,15 +366,15 @@ interface AnswerResult {
 
 本轮预计修改：
 
+- `frontend-demo/src/tablet/TabletShell.tsx`：app-owned 横屏设备壳、Android Tablet/iPad 选择器、缩放与旋转提示；使用 React Portal 脱离受保护手机设备框。
 - `frontend-demo/src/Prototype.tsx`：页面流、横屏页面和状态跳转。
 - `frontend-demo/src/prototype.css`：平板横屏布局、设备适配、反馈动效。
-- `frontend-demo/src/demo/mockData.ts`：30 词 fixture 与词库元数据。
-- `frontend-demo/src/demo/state.tsx`：30 词状态、结果等级、schema migration。
-- `frontend-demo/src/mobile/devices.ts` 及相关设备配置：替换为 Android Tablet 与 iPad Landscape。
+- `frontend-demo/src/demo/tabletLibrary.ts`：30 词 fixture、词库元数据与分组规则；旧 `mockData.ts` 保留给非主路径评审页面。
+- `frontend-demo/src/demo/types.ts`、`reducer.ts`、`storage.ts`：30 词状态、结果等级、schema migration。
+- `frontend-demo/src/demo/offlineSpeech.ts`、`feedbackAudio.ts`：确定性离线语音 Mock 与本地反馈音。
 - app-owned 测试文件：单元、集成、响应式、回归测试。
-- 本地声音资产：正确/错误反馈音。
 
-保留受保护 runtime，不修改无关页面和部署配置。若现有组件无法满足横屏布局，优先在 app-owned 层新增平板组件，不修改模板 runtime。
+`frontend-demo/mobile-runtime.lock.json` 所列文件全部保持不变，包括 `src/App.tsx`、`src/styles.css` 和 `src/mobile/**`。现有 `MobileRuntime` 继续提供 React Context；`TabletShell` 从 `Prototype` 内通过 React Portal 渲染到 `document.body`，并隐藏空的手机设备框。若现有组件无法满足横屏布局，只能在 app-owned 层新增平板组件，不更新 runtime lock。
 
 ## 10. 测试与验收
 
@@ -455,4 +455,4 @@ npm run build
 - [x] UI-17 只显示标准答案。
 - [x] 浏览器 Mock 与正式 sherpa-onnx 原生接入边界明确。
 - [x] 30 词统计、异常恢复、响应式和自动化验收标准明确。
-- [ ] 用户复核本书面规格后，才进入实施计划与 TDD。
+- [x] 用户已复核本书面规格，可以进入实施计划与 TDD。
