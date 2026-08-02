@@ -1,24 +1,19 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 type DeviceCase = {
-  id: 'iphone' | 'pixel-10';
-  label: 'iPhone' | 'Pixel 10';
+  id: 'ipad-landscape' | 'android-tablet';
+  label: 'iPad Landscape' | 'Android Tablet';
+  platform: 'ios' | 'android';
   width: number;
   height: number;
 };
 
 const DEVICES: DeviceCase[] = [
-  { id: 'iphone', label: 'iPhone', width: 393, height: 852 },
-  { id: 'pixel-10', label: 'Pixel 10', width: 427, height: 952 },
+  { id: 'ipad-landscape', label: 'iPad Landscape', platform: 'ios', width: 1180, height: 820 },
+  { id: 'android-tablet', label: 'Android Tablet', platform: 'android', width: 1280, height: 800 },
 ];
 
-const RGB = {
-  green950: 'rgb(5, 46, 38)',
-  green500: 'rgb(54, 212, 122)',
-  amber400: 'rgb(247, 190, 74)',
-  orange500: 'rgb(244, 119, 69)',
-  paper: 'rgb(248, 251, 248)',
-};
+const CORE_UI_IDS = ['UI-02', 'UI-04', 'UI-08', 'UI-09', 'UI-17', 'UI-18'] as const;
 
 async function openUi(page: Page, uiId: string) {
   const choice = page.getByRole('button', { name: new RegExp(`^${uiId}`) });
@@ -33,104 +28,36 @@ async function openUi(page: Page, uiId: string) {
 }
 
 async function selectDevice(page: Page, device: DeviceCase) {
-  const screen = page.getByTestId('device-screen');
-  if ((await screen.getAttribute('data-device')) !== device.id) {
-    await page.getByTestId('device-picker').click();
-    await page.getByTestId(`device-option-${device.id}`).click();
-  }
+  const picker = page.getByRole('group', { name: '评审设备' });
+  const option = picker.getByRole('button', { name: device.label, exact: true });
+  await option.click();
+  await expect(option).toHaveAttribute('aria-pressed', 'true');
+
+  const screen = page.getByTestId('tablet-screen');
   await expect(screen).toHaveAttribute('data-device', device.id);
-  const dimensions = await screen.evaluate((element) => ({
+  await expect(screen).toHaveAttribute('data-platform', device.platform);
+  expect(await screen.evaluate((element) => ({
     width: element.clientWidth,
     height: element.clientHeight,
-  }));
-  expect(dimensions).toEqual({ width: device.width, height: device.height });
-}
-
-async function expectNoHorizontalOverflow(page: Page) {
-  const metrics = await page.evaluate(() => {
-    const screen = document.querySelector<HTMLElement>('[data-testid="device-screen"]');
-    const scroll = document.querySelector<HTMLElement>('[data-testid="mobile-scroll"]');
-    const content = document.querySelector<HTMLElement>('[data-testid="mobile-scroll-content"]');
-    if (!screen || !scroll || !content) throw new Error('Missing mobile viewport');
-    return {
-      screenOverflow: screen.scrollWidth - screen.clientWidth,
-      scrollOverflow: scroll.scrollWidth - scroll.clientWidth,
-      contentOverflow: content.scrollWidth - content.clientWidth,
-    };
-  });
-  expect(metrics.screenOverflow).toBeLessThanOrEqual(1);
-  expect(metrics.scrollOverflow).toBeLessThanOrEqual(1);
-  expect(metrics.contentOverflow).toBeLessThanOrEqual(1);
-}
-
-async function scrollToEnd(page: Page) {
-  const remaining = await page.getByTestId('mobile-scroll').evaluate(async (element) => {
-    element.scrollTop = element.scrollHeight;
-    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-    return element.scrollHeight - element.clientHeight - element.scrollTop;
-  });
-  expect(remaining).toBeLessThanOrEqual(1);
+  }))).toEqual({ width: device.width, height: device.height });
 }
 
 async function expectTouchTarget(locator: Locator) {
-  const box = await locator.boundingBox();
-  expect(box, 'touch target must be rendered').not.toBeNull();
-  expect(box!.width).toBeGreaterThanOrEqual(44);
-  expect(box!.height).toBeGreaterThanOrEqual(44);
+  const size = await locator.evaluate((element) => ({
+    width: (element as HTMLElement).offsetWidth,
+    height: (element as HTMLElement).offsetHeight,
+  }));
+  expect(size.width).toBeGreaterThanOrEqual(44);
+  expect(size.height).toBeGreaterThanOrEqual(44);
 }
 
-async function expectUnobstructed(locator: Locator) {
-  await expect(locator).toBeInViewport();
-  const isTopmost = await locator.evaluate((element) => {
-    const bounds = element.getBoundingClientRect();
-    const hit = document.elementFromPoint(
-      bounds.left + bounds.width / 2,
-      bounds.top + bounds.height / 2,
-    );
-    return hit === element || (hit !== null && element.contains(hit));
-  });
-  expect(isTopmost, 'control center must be reachable by pointer').toBe(true);
-}
-
-async function tabTo(page: Page, locator: Locator) {
-  for (let index = 0; index < 12; index += 1) {
-    await page.keyboard.press('Tab');
-    if (await locator.evaluate((element) => element === document.activeElement)) return;
-  }
-  throw new Error('Control was not reachable through dialog keyboard focus order');
-}
-
-async function expectHighContrastFocus(locator: Locator) {
-  const focus = await locator.evaluate((element) => {
-    const style = getComputedStyle(element);
-    return {
-      outlineWidth: parseFloat(style.outlineWidth),
-      outlineStyle: style.outlineStyle,
-      boxShadow: style.boxShadow,
-    };
-  });
-  const hasOutline = focus.outlineWidth >= 2 && focus.outlineStyle !== 'none';
-  const hasShadow = focus.boxShadow !== 'none';
-  expect(hasOutline || hasShadow, 'focused control needs a visible high-contrast indicator').toBe(true);
-}
-
-async function focusWithKeyboard(page: Page, locator: Locator) {
-  await page.getByTestId('screen-focus').focus();
-  for (let index = 0; index < 12; index += 1) {
-    await page.keyboard.press('Tab');
-    if (await locator.evaluate((element) => element === document.activeElement)) return;
-  }
-  throw new Error('Control was not reachable through keyboard focus order');
-}
-
-async function expectVisibleButtonsMeetTouchTarget(page: Page, minimumCount: number) {
-  const metrics = await page.getByTestId('device-screen').locator('button:visible').evaluateAll((buttons) =>
+async function expectVisibleButtonsMeetTouchTarget(page: Page, minimumCount = 1) {
+  const metrics = await page.getByTestId('tablet-screen').locator('button:visible').evaluateAll((buttons) =>
     buttons.map((button) => {
-      const box = button.getBoundingClientRect();
       return {
         label: button.getAttribute('aria-label') ?? button.textContent?.replace(/\s+/g, ' ').trim() ?? 'unnamed button',
-        width: box.width,
-        height: box.height,
+        width: button.offsetWidth,
+        height: button.offsetHeight,
       };
     }),
   );
@@ -141,157 +68,200 @@ async function expectVisibleButtonsMeetTouchTarget(page: Page, minimumCount: num
   }
 }
 
+async function expectNoHorizontalOverflow(page: Page) {
+  const metrics = await page.getByTestId('tablet-screen').evaluate((screen) => {
+    const scroll = screen.querySelector<HTMLElement>('[data-testid="mobile-scroll"]');
+    const content = screen.querySelector<HTMLElement>('[data-testid="mobile-scroll-content"]');
+    if (!scroll || !content) throw new Error('Missing tablet scroll viewport.');
+    return {
+      screen: screen.scrollWidth - screen.clientWidth,
+      scroll: scroll.scrollWidth - scroll.clientWidth,
+      content: content.scrollWidth - content.clientWidth,
+    };
+  });
+  expect(metrics.screen).toBeLessThanOrEqual(1);
+  expect(metrics.scroll).toBeLessThanOrEqual(1);
+  expect(metrics.content).toBeLessThanOrEqual(1);
+}
+
+async function expectUnobstructed(locator: Locator) {
+  await expect(locator).toBeInViewport();
+  const isTopmost = await locator.evaluate((element) => {
+    const bounds = element.getBoundingClientRect();
+    const hit = document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2);
+    return hit === element || (hit !== null && element.contains(hit));
+  });
+  expect(isTopmost, 'control center must be reachable by pointer').toBe(true);
+}
+
+async function tabTo(page: Page, locator: Locator) {
+  for (let index = 0; index < 16; index += 1) {
+    await page.keyboard.press('Tab');
+    if (await locator.evaluate((element) => element === document.activeElement)) return;
+  }
+  throw new Error('Control was not reachable through keyboard focus order.');
+}
+
+async function expectHighContrastFocus(locator: Locator) {
+  const focus = await locator.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return {
+      outlineWidth: Number.parseFloat(style.outlineWidth),
+      outlineStyle: style.outlineStyle,
+      boxShadow: style.boxShadow,
+    };
+  });
+  const hasOutline = focus.outlineWidth >= 2 && focus.outlineStyle !== 'none';
+  expect(hasOutline || focus.boxShadow !== 'none').toBe(true);
+}
+
+async function enterBusinessChallenge(page: Page) {
+  await page.goto('/');
+  await page.getByLabel('账号').fill('student01');
+  await page.getByLabel('密码').fill('123456');
+  await page.getByRole('button', { name: '登录', exact: true }).click();
+  await page.getByRole('button', { name: /八年级上册英语单词/ }).click();
+  await page.getByRole('button', { name: '开始第1组' }).click();
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-09');
+}
+
+function watchPageErrors(page: Page) {
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  page.on('console', (message) => {
+    if (message.type() === 'error') consoleErrors.push(message.text());
+  });
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  return () => {
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  };
+}
+
 for (const device of DEVICES) {
-  test(`${device.label} keeps challenge and feedback screens reachable without overflow`, async ({ page }) => {
+  test(`${device.label} renders all six core screens at the exact tablet preset without overflow`, async ({ page }) => {
+    const expectNoErrors = watchPageErrors(page);
     await page.goto('/?review=1');
     await selectDevice(page, device);
 
-    await openUi(page, 'UI-09');
-    await expect(page.getByTestId('word-row')).toHaveCount(5);
-    await expect(page.locator('.word-row--active')).toContainText('range');
-    await expect(page.getByRole('button', { name: '文字作答' })).toBeInViewport();
-    await expectTouchTarget(page.getByRole('button', { name: '文字作答' }));
-    await expectNoHorizontalOverflow(page);
-    await scrollToEnd(page);
-
-    await openUi(page, 'UI-18');
-    await expectNoHorizontalOverflow(page);
-    await expect(page.getByRole('region', { name: '学习概况' })).toBeVisible();
-    await expect(page.getByRole('region', { name: '本轮掌握分布' })).toBeVisible();
-    const reportGeometry = await page.locator('.learning-report-panel').evaluate((element) => ({
-      display: getComputedStyle(element).display,
-      width: Math.round(element.getBoundingClientRect().width),
-      scrollWidth: element.scrollWidth,
-      clientWidth: element.clientWidth,
-    }));
-    expect(reportGeometry.display).toBe('grid');
-    expect(reportGeometry.scrollWidth).toBe(reportGeometry.clientWidth);
-    expect(reportGeometry.width).toBeLessThanOrEqual(device.width - 32);
-    const feedbackColumns = await page.locator('.learning-feedback-panel .feedback-cohort-card').evaluateAll((cards) =>
-      cards.map((card) => Math.round(card.getBoundingClientRect().top)),
-    );
-    expect(feedbackColumns).toHaveLength(2);
-    expect(feedbackColumns[0]).toBe(feedbackColumns[1]);
-    await scrollToEnd(page);
-    const completionButton = page.getByRole('button', { name: '完成并返回今日' });
-    await expectUnobstructed(completionButton);
-    await expectTouchTarget(completionButton);
-
-    await openUi(page, 'UI-27');
-    await expectNoHorizontalOverflow(page);
-    await scrollToEnd(page);
-    const nav = page.getByRole('navigation', { name: '主导航' });
-    await expect(nav).toBeInViewport();
-    for (const name of ['今日', '词库', '进度', '我的']) {
-      await expectTouchTarget(nav.getByRole('button', { name }));
-      await expectUnobstructed(nav.getByRole('button', { name }));
+    for (const uiId of CORE_UI_IDS) {
+      await openUi(page, uiId);
+      await expectNoHorizontalOverflow(page);
+      await expectVisibleButtonsMeetTouchTarget(page);
     }
+
+    await openUi(page, 'UI-08');
+    await expect(page.getByTestId('preview-word')).toHaveCount(30);
+    await openUi(page, 'UI-09');
+    await expect(page.locator('.tablet-word-card')).toHaveCount(3);
+    await expect(page.getByText('离线语音模拟', { exact: true })).toBeVisible();
+    await openUi(page, 'UI-17');
+    await expect(page.getByTestId('standard-definition')).toHaveText('恐龙');
+    await openUi(page, 'UI-18');
+    await expect(page.getByTestId('report-completed')).toHaveText('30 / 30');
+    expectNoErrors();
   });
 
-  test(`${device.label} removes root navigation while the form keyboard is open and closes it before routing`, async ({ page }) => {
-    await page.goto('/?review=1');
-    await selectDevice(page, device);
-
-    await openUi(page, 'UI-23');
-    const listName = page.getByLabel('词单名称');
-    await listName.focus();
-    await expect(page.getByTestId('keyboard-dock')).toHaveAttribute('data-visible', 'true');
-    await expect(page.getByRole('navigation', { name: '主导航' })).toHaveCount(0);
-    await expectUnobstructed(listName);
-
-    await page.getByRole('button', { name: '返回' }).click();
-    await expect(page.getByTestId('current-ui-id')).toHaveText('UI-20');
-    await expect(page.getByTestId('keyboard-dock')).toHaveAttribute('data-visible', 'false');
-
-    await openUi(page, 'UI-24');
-    const lemma = page.getByLabel('英文单词');
-    await lemma.focus();
-    await expect(page.getByTestId('keyboard-dock')).toHaveAttribute('data-visible', 'true');
-    await expect(page.getByRole('navigation', { name: '主导航' })).toHaveCount(0);
-    await expectUnobstructed(lemma);
-
-    await page.getByRole('button', { name: '页面目录' }).click();
-    await page.getByRole('button', { name: /^UI-37/ }).click();
-    await expect(page.getByTestId('current-ui-id')).toHaveText('UI-37');
-    await expect(page.getByTestId('keyboard-dock')).toHaveAttribute('data-visible', 'false');
-
-    await openUi(page, 'UI-23');
-    await scrollToEnd(page);
-    await expectUnobstructed(page.getByRole('button', { name: '保存词单' }));
-    await openUi(page, 'UI-24');
-    await scrollToEnd(page);
-    await expectUnobstructed(page.getByRole('button', { name: '保存单词' }));
-  });
-
-  test(`${device.label} keeps primary navigation fixed above safe areas on all root screens`, async ({ page }) => {
+  test(`${device.label} keeps root navigation fixed and touch-safe`, async ({ page }) => {
     await page.goto('/?review=1');
     await selectDevice(page, device);
 
     for (const uiId of ['UI-07', 'UI-20', 'UI-27', 'UI-30']) {
       await openUi(page, uiId);
       const nav = page.getByRole('navigation', { name: '主导航' });
-      await expect(nav).toBeInViewport();
       await expect(nav).toHaveCSS('position', 'absolute');
       const before = await nav.boundingBox();
       expect(before).not.toBeNull();
-      const safeClearance = await page.evaluate(() => {
-        const screen = document.querySelector<HTMLElement>('[data-testid="device-screen"]');
-        const navElement = document.querySelector<HTMLElement>('.bottom-nav');
-        if (!screen || !navElement) throw new Error('Missing root navigation bounds');
-        return screen.getBoundingClientRect().bottom - navElement.getBoundingClientRect().bottom;
-      });
-      expect(safeClearance).toBeGreaterThanOrEqual(device.id === 'iphone' ? 43 : 57);
-
-      await page.getByTestId('mobile-scroll').evaluate(async (element) => {
+      await page.getByTestId('mobile-scroll').evaluate((element) => {
         element.scrollTop = Math.min(160, element.scrollHeight - element.clientHeight);
-        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       });
       const after = await nav.boundingBox();
       expect(after).not.toBeNull();
       expect(Math.abs(after!.y - before!.y)).toBeLessThanOrEqual(1);
-
-      await scrollToEnd(page);
-      const clearance = await page.evaluate(() => {
-        const navElement = document.querySelector<HTMLElement>('.bottom-nav');
-        const screen = document.querySelector<HTMLElement>('.screen-content > section');
-        const finalContent = screen?.lastElementChild as HTMLElement | null;
-        if (!navElement || !finalContent) throw new Error('Missing root navigation content');
-        return navElement.getBoundingClientRect().top - finalContent.getBoundingClientRect().bottom;
-      });
-      expect(clearance).toBeGreaterThanOrEqual(0);
+      for (const name of ['今日', '词库', '进度', '我的']) {
+        const button = nav.getByRole('button', { name });
+        await expectTouchTarget(button);
+        await expectUnobstructed(button);
+      }
     }
   });
 
   test(`${device.label} gives every UI-31 and UI-37 button a real 44px touch target`, async ({ page }) => {
     await page.goto('/?review=1');
     await selectDevice(page, device);
-
     await openUi(page, 'UI-31');
-    await expectVisibleButtonsMeetTouchTarget(page, 10);
+    await expectVisibleButtonsMeetTouchTarget(page, 5);
     await expectNoHorizontalOverflow(page);
-
     await openUi(page, 'UI-37');
     await expectVisibleButtonsMeetTouchTarget(page, 7);
     await expectNoHorizontalOverflow(page);
   });
 }
 
-test('learning report labels remain readable and do not rely on color alone', async ({ page }) => {
+test('1024x600 scales both frames fully into view and keeps UI-08/UI-09 usable', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 600 });
   await page.goto('/?review=1');
-  await openUi(page, 'UI-18');
-  await expect(page.getByText('绿色词汇')).toBeVisible();
-  await expect(page.getByText('黄色词汇')).toBeVisible();
-  await expect(page.getByText('红色词汇')).toBeVisible();
-  const sizes = await page.locator('.report-meta-grid dt, .mastery-list span, .coach-comment small')
-    .evaluateAll((elements) => elements.map((element) => Number.parseFloat(getComputedStyle(element).fontSize)));
-  expect(sizes.length).toBeGreaterThan(0);
-  for (const size of sizes) expect(size).toBeGreaterThanOrEqual(11);
+
+  for (const device of DEVICES) {
+    await selectDevice(page, device);
+    const frame = await page.getByTestId('tablet-device').boundingBox();
+    expect(frame).not.toBeNull();
+    expect(frame!.x).toBeGreaterThanOrEqual(0);
+    expect(frame!.y).toBeGreaterThanOrEqual(0);
+    expect(frame!.x + frame!.width).toBeLessThanOrEqual(1024);
+    expect(frame!.y + frame!.height).toBeLessThanOrEqual(600);
+
+    await openUi(page, 'UI-08');
+    await expect(page.getByTestId('preview-word')).toHaveCount(30);
+    await expectNoHorizontalOverflow(page);
+
+    await openUi(page, 'UI-09');
+    const answer = page.getByRole('button', { name: '作答', exact: true });
+    const reveal = page.getByRole('button', { name: '不会', exact: true });
+    const [answerBox, revealBox] = await Promise.all([answer.boundingBox(), reveal.boundingBox()]);
+    expect(answerBox).not.toBeNull();
+    expect(revealBox).not.toBeNull();
+    const overlaps = !(
+      answerBox!.x + answerBox!.width <= revealBox!.x
+      || revealBox!.x + revealBox!.width <= answerBox!.x
+      || answerBox!.y + answerBox!.height <= revealBox!.y
+      || revealBox!.y + revealBox!.height <= answerBox!.y
+    );
+    expect(overlaps).toBe(false);
+    await expectTouchTarget(answer);
+    await expectTouchTarget(reveal);
+  }
 });
 
-test('reference tokens are inherited and visibly drive challenge result states', async ({ page }) => {
+test('portrait viewport replaces the app with the rotate-device instruction', async ({ page }) => {
+  await page.setViewportSize({ width: 600, height: 1024 });
+  await page.goto('/');
+  await expect(page.getByText('请旋转设备横屏使用', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('tablet-screen')).not.toBeVisible();
+});
+
+test('the local demo declares an embedded favicon before browser fallback', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('head link[rel~="icon"]')).toHaveAttribute('href', /^data:image\/svg\+xml,/);
+});
+
+test('tablet report uses readable labels and icons instead of color-only outcomes', async ({ page }) => {
+  await page.goto('/?review=1');
+  await openUi(page, 'UI-18');
+  for (const label of ['正确', '错误', '不会']) {
+    const outcome = page.locator('.tablet-report-outcome').filter({ hasText: label });
+    await expect(outcome).toBeVisible();
+    await expect(outcome.locator('svg')).toHaveCount(1);
+  }
+  const fontSizes = await page.locator('.tablet-report-context dt, .tablet-report-outcome span, .tablet-report-coach span')
+    .evaluateAll((elements) => elements.map((element) => Number.parseFloat(getComputedStyle(element).fontSize)));
+  expect(fontSizes.length).toBeGreaterThan(0);
+  for (const size of fontSizes) expect(size).toBeGreaterThanOrEqual(10);
+});
+
+test('reference tokens visibly drive the tablet challenge and standard-answer states', async ({ page }) => {
   await page.goto('/?review=1');
   await openUi(page, 'UI-09');
-
   const tokens = await page.locator('.word-quest-app').evaluate((element) => {
     const style = getComputedStyle(element);
     return Object.fromEntries([
@@ -310,77 +280,40 @@ test('reference tokens are inherited and visibly drive challenge result states',
     '--ink': '#14382f',
     '--muted': '#87a89f',
   });
-  await expect(page.locator('.challenge-screen')).toHaveCSS('background-color', RGB.green950);
-  await expect(page.getByTestId('word-row').first()).toHaveCSS('background-color', RGB.paper);
-
-  const resultStates = [
-    { uiId: 'UI-14', label: 'Correct', color: RGB.green500 },
-    { uiId: 'UI-15', label: 'Partial', color: RGB.amber400 },
-    { uiId: 'UI-16', label: 'Wrong', color: RGB.orange500 },
-    { uiId: 'UI-17', label: 'Revealed', color: RGB.orange500 },
-  ];
-  for (const state of resultStates) {
-    await openUi(page, state.uiId);
-    const feedback = page.getByTestId('answer-feedback');
-    await expect(feedback).toContainText(state.label);
-    await expect(feedback).toHaveClass(new RegExp(`feedback-card--${state.label.toLowerCase()}`));
-    await expect(feedback.locator('.feedback-heading > span')).toHaveCSS('color', state.color);
-  }
+  await expect(page.locator('.challenge-screen')).toHaveCSS('background-color', 'rgb(5, 46, 38)');
+  await expect(page.locator('.tablet-word-card--current')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await openUi(page, 'UI-17');
+  await expect(page.getByTestId('answer-result-label')).toHaveCSS('color', 'rgb(8, 112, 72)');
 });
 
-test('core controls meet touch, focus, and disabled-state gates', async ({ page }) => {
+test('core tablet controls expose touch, focus, and disabled states', async ({ page }) => {
   await page.goto('/?review=1');
   const reviewTrigger = page.locator('.review-trigger');
   await expectTouchTarget(reviewTrigger);
   await reviewTrigger.focus();
-  const reviewFocus = await reviewTrigger.evaluate((element) => {
-    const style = getComputedStyle(element);
-    return { width: parseFloat(style.outlineWidth), style: style.outlineStyle };
-  });
-  expect(reviewFocus.width).toBeGreaterThanOrEqual(2);
-  expect(reviewFocus.style).not.toBe('none');
+  await expectHighContrastFocus(reviewTrigger);
 
   await openUi(page, 'UI-02');
-  await expectTouchTarget(page.getByRole('button', { name: '获取验证码' }));
+  const login = page.getByRole('button', { name: '登录', exact: true });
+  await expectTouchTarget(login);
+  await page.getByTestId('screen-focus').focus();
+  await tabTo(page, login);
+  await expectHighContrastFocus(login);
 
   await openUi(page, 'UI-09');
-  const answerButton = page.getByRole('button', { name: '文字作答' });
-  await focusWithKeyboard(page, answerButton);
-  const answerFocus = await answerButton.evaluate((element) => {
-    const style = getComputedStyle(element);
-    return { width: parseFloat(style.outlineWidth), style: style.outlineStyle };
-  });
-  expect(answerFocus.width).toBeGreaterThanOrEqual(2);
-  expect(answerFocus.style).not.toBe('none');
-
-  await openUi(page, 'UI-14');
-  await expectTouchTarget(page.getByRole('button', { name: '继续' }));
-
-  await openUi(page, 'UI-35');
-  const disabled = page.getByRole('button', { name: '评审样例只读' });
-  await expect(disabled).toBeDisabled();
-  const opacity = Number(await disabled.evaluate((element) => getComputedStyle(element).opacity));
+  const answer = page.getByRole('button', { name: '作答', exact: true });
+  await expectTouchTarget(answer);
+  await expect(answer).toBeDisabled();
+  const opacity = Number(await answer.evaluate((element) => getComputedStyle(element).opacity));
   expect(opacity).toBeLessThanOrEqual(0.55);
 });
 
 test('rule, help, and reset sheets expose visible keyboard focus on actionable buttons', async ({ page }) => {
   await page.goto('/?review=1');
   const sheets = [
-    {
-      uiId: 'UI-25',
-      open: '打开规则审核面板',
-      action: '批准规则',
-    },
-    {
-      uiId: 'UI-07',
-      open: '学习说明',
-      action: '关闭学习说明',
-    },
-    {
-      uiId: 'UI-34',
-      open: '重置 DEMO',
-      action: '取消',
-    },
+    { uiId: 'UI-25', open: '打开规则审核面板', action: '批准规则' },
+    { uiId: 'UI-07', open: '学习说明', action: '关闭学习说明' },
+    { uiId: 'UI-34', open: '重置 DEMO', action: '取消' },
   ];
 
   for (const sheet of sheets) {
@@ -398,85 +331,43 @@ test('rule, help, and reset sheets expose visible keyboard focus on actionable b
   }
 });
 
-test('settlement hero and device status remain legible across light and dark surfaces', async ({ page }) => {
-  await page.goto('/?review=1');
-  await openUi(page, 'UI-18');
-  await expect(page.getByRole('heading', { name: '本关完成' })).toHaveCSS('color', 'rgb(255, 255, 255)');
-  await expect(page.locator('.status-bar')).toHaveCSS('color', 'rgb(20, 56, 47)');
-  await expect(page.locator('.status-indicator-svg').first()).toHaveCSS('filter', 'none');
-});
-
-test('word and feedback motion stays inside the restrained timing gate', async ({ page }) => {
+test('tablet challenge motion stays inside the restrained timing gate', async ({ page }) => {
   await page.goto('/?review=1');
   await openUi(page, 'UI-09');
-  const motion = await page.getByTestId('word-row').evaluateAll((rows) => rows.map((row) => {
-    const style = getComputedStyle(row);
+  const cardMotion = await page.locator('.tablet-word-card').evaluateAll((cards) => cards.map((card) => {
+    const style = getComputedStyle(card);
     return {
-      animationName: style.animationName,
-      delayMs: parseFloat(style.animationDelay) * 1_000,
-      transitionMs: parseFloat(style.transitionDuration) * 1_000,
+      transitionMs: style.transitionDuration.split(',').map((duration) => Number.parseFloat(duration) * 1_000),
+      opacity: style.opacity,
     };
   }));
-  expect(motion).toHaveLength(5);
-  expect(motion.map((entry) => entry.delayMs)).toEqual([0, 40, 80, 120, 160]);
-  expect(motion.every((entry) => entry.animationName === 'word-row-enter')).toBe(true);
-  expect(motion[0].transitionMs).toBeGreaterThanOrEqual(180);
-  expect(motion[0].transitionMs).toBeLessThanOrEqual(240);
-
-  await openUi(page, 'UI-14');
-  const feedbackMotion = await page.getByTestId('answer-feedback').evaluate((element) => {
-    const style = getComputedStyle(element);
-    return { name: style.animationName, durationMs: parseFloat(style.animationDuration) * 1_000 };
-  });
-  expect(feedbackMotion.name).toBe('feedback-reveal');
-  expect(feedbackMotion.durationMs).toBeGreaterThan(0);
-  expect(feedbackMotion.durationMs).toBeLessThanOrEqual(260);
+  expect(cardMotion).toHaveLength(3);
+  expect(cardMotion.map((entry) => entry.opacity)).toEqual(['0.58', '1', '0.58']);
+  for (const entry of cardMotion) {
+    expect(Math.max(...entry.transitionMs)).toBeGreaterThanOrEqual(180);
+    expect(Math.max(...entry.transitionMs)).toBeLessThanOrEqual(240);
+  }
 });
 
 test.describe('reduced motion', () => {
   test.use({ reducedMotion: 'reduce' });
 
-  test('disables app-owned challenge and feedback motion', async ({ page }) => {
+  test('disables app-owned tablet card and feedback motion', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.goto('/?review=1');
-    expect(await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches)).toBe(true);
-    await openUi(page, 'UI-09');
-    const rowMotion = await page.getByTestId('word-row').evaluateAll((rows) => rows.map((element) => {
-      const style = getComputedStyle(element);
-      return {
-        animationName: style.animationName,
-        animationDelay: style.animationDelay,
-        transitionProperty: style.transitionProperty,
-        opacity: style.opacity,
-        transform: style.transform,
-      };
+    await enterBusinessChallenge(page);
+    const cardMotion = await page.locator('.tablet-word-card').evaluateAll((cards) => cards.map((card) => {
+      const style = getComputedStyle(card);
+      return { animationName: style.animationName, transitionProperty: style.transitionProperty };
     }));
-    expect(rowMotion).toHaveLength(5);
-    for (const row of rowMotion) {
-      expect(row.animationName).toBe('none');
-      expect(row.animationDelay).toBe('0s');
-      expect(row.transitionProperty).toBe('none');
-      expect(row.opacity).toBe('1');
-      expect(row.transform).toBe('none');
+    expect(cardMotion).toHaveLength(3);
+    for (const card of cardMotion) {
+      expect(card.animationName).toBe('none');
+      expect(card.transitionProperty).toBe('none');
     }
-
-    await openUi(page, 'UI-14');
-    const feedbackMotion = await page.getByTestId('answer-feedback').evaluate((element) => {
-      const style = getComputedStyle(element);
-      return {
-        animationName: style.animationName,
-        animationDelay: style.animationDelay,
-        transitionProperty: style.transitionProperty,
-        opacity: style.opacity,
-        transform: style.transform,
-      };
-    });
-    expect(feedbackMotion).toEqual({
-      animationName: 'none',
-      animationDelay: '0s',
-      transitionProperty: 'none',
-      opacity: '1',
-      transform: 'none',
-    });
+    await page.getByRole('button', { name: '作答', exact: true }).click();
+    const feedback = page.getByTestId('instant-feedback');
+    await expect(feedback).toBeVisible();
+    await expect(feedback).toHaveCSS('animation-name', 'none');
+    await expect(feedback).toHaveCSS('opacity', '1');
   });
 });

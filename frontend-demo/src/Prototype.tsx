@@ -92,6 +92,17 @@ import { calculateTabletReport } from './demo/tabletReport';
 import type { TabletAnswerGrade, UiId } from './demo/types';
 import { TabletBottomSheet, TabletShell } from './tablet/TabletShell';
 
+function ensureEmbeddedFavicon() {
+  if (typeof document === 'undefined' || document.head.querySelector('link[rel~="icon"]')) return;
+  const icon = document.createElement('link');
+  icon.rel = 'icon';
+  icon.type = 'image/svg+xml';
+  icon.href = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%23073f34%22/%3E%3Cpath d=%22M9 8h10a4 4 0 0 1 4 4v12H13a4 4 0 0 1-4-4V8Z%22 fill=%22%2336d47a%22/%3E%3Cpath d=%22M13 12h6M13 16h6M13 20h4%22 stroke=%22%23052e26%22 stroke-width=%222%22 stroke-linecap=%22round%22/%3E%3C/svg%3E';
+  document.head.append(icon);
+}
+
+ensureEmbeddedFavicon();
+
 type Navigate = (uiId: UiId) => void;
 
 const TITLE_BY_ID = Object.fromEntries(SCREEN_CATALOG.map((screen) => [screen.uiId, screen.title]));
@@ -734,7 +745,6 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, revi
         return;
       }
       if (recognition.kind === 'unavailable') {
-        console.error('Offline speech Mock fixture unavailable.', recognition.reason);
         if (controllerRef.current === controller) {
           controllerRef.current = null;
           answeringRef.current = false;

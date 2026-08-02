@@ -61,7 +61,19 @@ async function expectNoBrowserSpeechAccess(page: Page) {
   })).toEqual({ microphoneRequests: 0, webSpeechRequests: 0 });
 }
 
+function watchExternalRequests(page: Page) {
+  const externalRequests: string[] = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (!['http:', 'https:'].includes(url.protocol)) return;
+    if (url.hostname === 'localhost' || url.hostname === '127.0.0.1') return;
+    externalRequests.push(request.url());
+  });
+  return externalRequests;
+}
+
 test('correct speech shows icon feedback then the standard answer', async ({ page }) => {
+  const externalRequests = watchExternalRequests(page);
   await enterTabletChallenge(page);
 
   await expect(page.locator('.tablet-word-carousel')).toBeVisible();
@@ -76,6 +88,7 @@ test('correct speech shows icon feedback then the standard answer', async ({ pag
   await expect(page.getByTestId('standard-definition')).toHaveText('恐龙');
   await expect(page.getByTestId('answer-result-label')).toHaveText('回答正确');
   await expectNoBrowserSpeechAccess(page);
+  expect(externalRequests).toEqual([]);
 });
 
 test('the deterministic second word produces wrong feedback', async ({ page }) => {
@@ -118,6 +131,12 @@ test('no speech remains retryable and does not advance progress', async ({ page 
 });
 
 test('unavailable speech presents student-safe fixture copy without dispatch', async ({ page }) => {
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  page.on('console', (message) => {
+    if (message.type() === 'error') consoleErrors.push(message.text());
+  });
+  page.on('pageerror', (error) => pageErrors.push(error.message));
   await enterTabletChallenge(page, '?mockSpeech=unavailable');
   await expect(page.getByText(/QA Mock.*unavailable/)).toBeVisible();
 
@@ -127,6 +146,8 @@ test('unavailable speech presents student-safe fixture copy without dispatch', a
   const learningState = await page.evaluate(() => JSON.parse(localStorage.getItem('word-quest-demo-state-v2') ?? '{}'));
   expect(Object.keys(learningState.results ?? {})).toHaveLength(0);
   expect(learningState.activeWordId).toBe('g8s1-0001');
+  expect(consoleErrors).toEqual([]);
+  expect(pageErrors).toEqual([]);
 });
 
 test('blocked feedback audio keeps visual feedback and navigation', async ({ page }) => {
@@ -321,30 +342,22 @@ async function openUi(page: Page, uiId: string) {
   await expect(page.getByTestId('current-ui-id')).toHaveText(uiId);
 }
 
-async function completeOnboarding(page: Page) {
-  await expect(page.getByLabel('手机号')).toBeVisible();
-  await page.getByLabel('手机号').fill('13800138000');
-  await page.getByRole('button', { name: '获取验证码' }).click();
-  await page.getByLabel('验证码').fill('123456');
-  await page.getByRole('button', { name: '验证并继续' }).click();
-  await page.getByRole('radio', { name: '初中' }).click();
-  await page.getByRole('button', { name: '下一步' }).click();
-  await page.getByRole('radio', { name: '每天 10 词' }).click();
-  await page.getByRole('button', { name: '下一步' }).click();
-  await page.getByRole('radio', { name: '设备侧离线语音' }).click();
-  await page.getByRole('button', { name: '完成设置' }).click();
-  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-07');
+async function logInToLibrarySelection(page: Page) {
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-02');
+  await page.getByLabel('账号').fill('student01');
+  await page.getByLabel('密码').fill('123456');
+  await page.getByRole('button', { name: '登录', exact: true }).click();
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-04');
 }
 
-test('startup shows session restoration before routing within one second', async ({ page }) => {
+test('refresh restores the authenticated library selection within one second', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-01');
-  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-02', { timeout: 1_000 });
-
-  await completeOnboarding(page);
+  await logInToLibrarySelection(page);
+  await page.getByRole('button', { name: /八年级上册英语单词/ }).click();
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-08');
   await page.reload();
-  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-01');
-  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-07', { timeout: 1_000 });
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-08', { timeout: 1_000 });
+  await expect(page.getByText('八年级上册英语单词', { exact: true })).toBeVisible();
 });
 
 test('review navigator can hold UI-01 for inspection', async ({ page }) => {
@@ -370,7 +383,7 @@ test('custom word survives reload and damaged custom storage falls back safely',
   await page.evaluate(() => localStorage.setItem('word-quest-demo-custom-v1', '{broken'));
   await page.reload();
   await expect(page.getByTestId('storage-warning')).toBeVisible();
-  await expect(page.getByTestId('phone-frame')).toBeVisible();
+  await expect(page.getByTestId('tablet-screen')).toBeVisible();
 });
 
 test('core demo controls expose observable local behavior', async ({ page }) => {
@@ -393,7 +406,7 @@ test('core demo controls expose observable local behavior', async ({ page }) => 
 
 test('navigating to another screen resets the shared mobile scroll position', async ({ page }) => {
   await page.goto('/?review=1');
-  await openUi(page, 'UI-18');
+  await openUi(page, 'UI-21');
 
   const mobileScroll = page.locator('.mobile-scroll');
   await mobileScroll.evaluate((element) => {
@@ -407,13 +420,12 @@ test('navigating to another screen resets the shared mobile scroll position', as
 
 test('sign out persists across reload while retaining local learning state', async ({ page }) => {
   await page.goto('/');
-  await completeOnboarding(page);
+  await logInToLibrarySelection(page);
   await openUi(page, 'UI-33');
   await page.getByRole('button', { name: '退出演示账号' }).click();
   await expect(page.getByTestId('current-ui-id')).toHaveText('UI-02');
 
   await page.reload();
-  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-01');
   await expect(page.getByTestId('current-ui-id')).toHaveText('UI-02', { timeout: 1_000 });
 });
 
@@ -568,77 +580,47 @@ test('direct report fixture is immutable and contains thirty correct results', a
   )))).toBe(before);
 });
 
-test('selection controls expose radio semantics, navigation focus, and page help', async ({ page }) => {
+test('tablet library and learning-setting controls expose selection semantics, focus, and page help', async ({ page }) => {
   await page.goto('/?review=1');
   await openUi(page, 'UI-04');
-  await expect(page.getByRole('radiogroup', { name: '选择学段' })).toBeVisible();
-  await page.getByRole('radio', { name: /初中/ }).click();
-  await expect(page.getByRole('radio', { name: /初中/ })).toHaveAttribute('aria-checked', 'true');
-  await expect(page.getByRole('radio', { name: /小学/ })).toHaveAttribute('tabindex', '-1');
-  await expect(page.getByRole('radio', { name: /初中/ })).toHaveAttribute('tabindex', '0');
-  await expect(page.getByRole('radio', { name: /高中/ })).toHaveAttribute('tabindex', '-1');
-  await page.getByRole('radio', { name: /初中/ }).press('ArrowRight');
-  await expect(page.getByRole('radio', { name: /高中/ })).toBeFocused();
-  await expect(page.getByRole('radio', { name: /高中/ })).toHaveAttribute('aria-checked', 'true');
-  await page.getByRole('radio', { name: /高中/ }).press('Home');
-  await expect(page.getByRole('radio', { name: /小学/ })).toBeFocused();
-  await expect(page.getByRole('radio', { name: /小学/ })).toHaveAttribute('aria-checked', 'true');
-  await page.getByRole('radio', { name: /小学/ }).press('End');
-  await expect(page.getByRole('radio', { name: /高中/ })).toBeFocused();
+  const library = page.getByRole('button', { name: /八年级上册英语单词/ });
+  await expect(library).toHaveAttribute('aria-pressed', 'false');
+  await library.focus();
+  await expect(library).toBeFocused();
+  await expect.poll(async () => (await library.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
 
-  await openUi(page, 'UI-05');
-  await expect(page.getByRole('radiogroup', { name: '选择每日词量' })).toBeVisible();
-  await expect(page.getByRole('radiogroup', { name: '选择每日词量' }).locator('[role="radio"][tabindex="0"]')).toHaveCount(1);
-  await openUi(page, 'UI-06');
-  await expect(page.getByRole('radiogroup', { name: '选择语音模式' })).toBeVisible();
-  await expect(page.getByRole('radiogroup', { name: '选择语音模式' }).locator('[role="radio"][tabindex="0"]')).toHaveCount(1);
+  await openUi(page, 'UI-31');
+  const dailyGoal = page.getByRole('radiogroup', { name: '学习设置每日词量' });
+  await expect(dailyGoal).toBeVisible();
+  await expect(dailyGoal.locator('[role="radio"][tabindex="0"]')).toHaveCount(1);
+  const selectedGoal = dailyGoal.locator('[role="radio"][tabindex="0"]');
+  await selectedGoal.press('ArrowRight');
+  await expect(dailyGoal.locator('[role="radio"][tabindex="0"]')).toBeFocused();
+
+  for (const uiId of ['UI-03', 'UI-05', 'UI-06', 'UI-10', 'UI-11', 'UI-12', 'UI-13', 'UI-14', 'UI-15', 'UI-16']) {
+    await openUi(page, uiId);
+    await expect(page.getByTestId('screen-focus')).toContainText(/历史页面|CATALOG ONLY/);
+  }
 
   await openUi(page, 'UI-07');
   await expect(page.getByTestId('screen-focus')).toBeFocused();
   await page.getByRole('button', { name: '学习说明' }).click();
-  await expect(page.getByRole('dialog')).toContainText('每页固定 5 词');
-  await expect(page.getByRole('dialog')).toContainText('不连接真实短信、语音、AI 或云同步');
+  await expect(page.getByRole('dialog')).toContainText('每个学习组最多 30 词');
+  await expect(page.getByRole('dialog')).toContainText('不连接真实账号、语音、AI 或云同步');
   await page.getByRole('button', { name: '关闭学习说明' }).click();
   await expect(page.getByRole('dialog')).not.toBeVisible();
 });
 
-test('UI-06 and UI-32 consistently model offline device speech capability', async ({ page }) => {
+test('UI-06 and UI-32 consistently disclose the local-only speech Mock', async ({ page }) => {
   await page.goto('/?review=1');
   await openUi(page, 'UI-06');
-
-  const deviceOffline = page.getByRole('radio', {
-    name: /设备侧离线语音.*本机中文 ASR 可用，离线时也可语音作答/,
-  });
-  const cloudOnline = page.getByRole('radio', {
-    name: /在线云端语音.*需联网；离线时自动降级为中文文字作答/,
-  });
-  const textOffline = page.getByRole('radio', {
-    name: /离线文字模式.*设备 ASR 不可用，仅使用中文文字作答/,
-  });
-
-  await expect(deviceOffline).toHaveAttribute('aria-checked', 'true');
-  await expect(cloudOnline).toBeVisible();
-  await expect(textOffline).toBeVisible();
-  await expect(page.getByText('能力检测为确定性 Mock，不代表真实设备结果')).toBeVisible();
-
-  await cloudOnline.click();
-  await expect(cloudOnline).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByText('当前版本只保留设备侧离线语音，不访问真实麦克风或在线 STT。')).toBeVisible();
+  await expect(page.getByText('本页仅供评审目录查看，不在主路径中跳转')).toBeVisible();
+  await expect(page.getByRole('radio')).toHaveCount(0);
 
   await openUi(page, 'UI-32');
-  await expect(page.getByRole('radio', {
-    name: /设备侧离线语音.*本机中文 ASR 可用，离线时也可语音作答/,
-  })).toBeVisible();
-  await expect(page.getByRole('radio', {
-    name: /在线云端语音.*需联网；离线时自动降级为中文文字作答/,
-  })).toHaveAttribute('aria-checked', 'true');
-  await expect(page.getByRole('radio', {
-    name: /离线文字模式.*设备 ASR 不可用，仅使用中文文字作答/,
-  })).toBeVisible();
   await expect(page.getByText('以下结果为本地 Mock，不访问硬件权限。')).toBeVisible();
-
-  await page.reload();
-  await openUi(page, 'UI-32');
-  await expect(page.getByRole('radio', {
-    name: /在线云端语音.*需联网；离线时自动降级为中文文字作答/,
-  })).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByText('麦克风：未调用 · 网络：不需要')).toBeVisible();
+  await expect(page.getByRole('button', { name: '体验离线语音 Mock' })).toBeVisible();
+  await expectNoBrowserSpeechAccess(page);
 });

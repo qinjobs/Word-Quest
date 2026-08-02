@@ -16,6 +16,17 @@ test.beforeEach(async ({ page }) => {
 test('student01 logs in, selects the grade 8 library, previews 30 words, and starts group 1', async ({ page }) => {
   await page.goto('/');
 
+  await page.evaluate(() => {
+    const instrumentedWindow = window as typeof window & { demoUiHistory: string[] };
+    instrumentedWindow.demoUiHistory = [];
+    const record = () => {
+      const uiId = document.querySelector('[data-testid="current-ui-id"]')?.textContent?.trim();
+      if (uiId && instrumentedWindow.demoUiHistory.at(-1) !== uiId) instrumentedWindow.demoUiHistory.push(uiId);
+    };
+    record();
+    new MutationObserver(record).observe(document.body, { childList: true, subtree: true, characterData: true });
+  });
+
   await expect(page.getByTestId('current-ui-id')).toHaveText('UI-02');
   await expect(page.getByRole('heading', { name: '欢迎来到联赢智学' })).toBeVisible();
   await expect(page.getByText('把每个词，学得更扎实')).toBeVisible();
@@ -70,6 +81,12 @@ test('student01 logs in, selects the grade 8 library, previews 30 words, and sta
 
   await page.getByRole('button', { name: '开始第1组' }).click();
   await expect(page.getByTestId('current-ui-id')).toHaveText('UI-09');
+  await expect.poll(() => page.evaluate(() => (
+    window as typeof window & { demoUiHistory: string[] }
+  ).demoUiHistory)).toEqual(['UI-02', 'UI-04', 'UI-08', 'UI-09']);
+  expect(await page.evaluate(() => (
+    window as typeof window & { demoUiHistory: string[] }
+  ).demoUiHistory.filter((uiId) => ['UI-03', 'UI-05', 'UI-06', 'UI-10', 'UI-11', 'UI-12', 'UI-13', 'UI-14', 'UI-15', 'UI-16'].includes(uiId)))).toEqual([]);
 });
 
 test('invalid password is rejected on the review route and Enter submits the login form', async ({ page }) => {
@@ -106,7 +123,7 @@ test('review UI-08 starts the read-only grade 8 fixture without writing learning
 
   await expect(page.getByTestId('current-ui-id')).toHaveText('UI-09');
   await expect(page.getByTestId('review-fixture-notice')).toContainText('评审只读 Fixture');
-  await expect(page.locator('.word-row--active')).toContainText('dinosaur');
+  await expect(page.locator('.tablet-word-card--current')).toContainText('dinosaur');
   const after = await page.evaluate(() => ({
     snapshot: localStorage.getItem('word-quest-demo-state-v2'),
     writes: (window as typeof window & { demoLearningStorageWrites: number }).demoLearningStorageWrites,
