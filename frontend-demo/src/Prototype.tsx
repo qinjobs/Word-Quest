@@ -85,6 +85,7 @@ import { calculateLearningReportMetrics } from './demo/learningReport';
 import { scoreAnswer } from './demo/scoring';
 import { clearDemoState, loadDemoState, saveDemoState } from './demo/storage';
 import type { Grade, UiId } from './demo/types';
+import { TabletShell } from './tablet/TabletShell';
 
 type Navigate = (uiId: UiId) => void;
 
@@ -929,7 +930,7 @@ export default function Prototype() {
 
   return (
     <ScreenHelpContext.Provider value={openHelp}>
-    <>
+    <TabletShell>
       <MobileScroll className={`app-screen word-quest-app${challengeTheme ? ' theme-deep' : ''}`}>
         <main ref={screenFocusRef} tabIndex={-1} data-testid="screen-focus" aria-label={`当前屏幕 ${currentUiId}`} className={`screen-content${showBottomPadding ? ' has-bottom-nav' : ''}`}>
           {!storageAvailable ? <div className="storage-warning" data-testid="storage-warning" role="status"><ExclamationTriangleIcon /><span>本地存储不可用或数据已损坏，已使用安全默认值；本次会话仍可继续，不是实时云同步。</span></div> : null}
@@ -973,7 +974,7 @@ export default function Prototype() {
       <BottomSheet open={helpSheetOpen} onOpenChange={setHelpSheetOpen} title="学习说明" description={`${currentUiId} · ${screen?.title ?? 'Word Quest'}`}>
         <div className="sheet-review help-sheet"><InfoCircledIcon /><h3>本页为本地交互 DEMO</h3><p>每页固定 5 词，两页组成一个 10 词关卡。登录、语音、评分、同步和安装均为可复现的 Mock。</p><p>不连接真实短信、语音、AI 或云同步服务。</p><button className="primary-button" type="button" onClick={() => setHelpSheetOpen(false)}>关闭学习说明</button></div>
       </BottomSheet>
-    </>
+    </TabletShell>
     </ScreenHelpContext.Provider>
   );
 }
