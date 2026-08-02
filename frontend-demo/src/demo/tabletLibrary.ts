@@ -1,8 +1,8 @@
 import type { ChallengeWord, StudyGroup, TabletLibraryCard } from './types';
 
-export type Grade8Row = readonly [number, string, string, string, string];
+type Grade8Row = readonly [number, string, string, string, string];
 
-export const RAW_GRADE8_GROUP1: readonly Grade8Row[] = [
+const RAW_GRADE8_GROUP1: readonly Grade8Row[] = [
   [1, 'dinosaur', '/ˈdaɪnəsɔːr/', 'n.', '恐龙'],
   [2, 'intelligent', '/ɪnˈtelɪdʒənt/', 'adj.', '有才智的；聪明的'],
   [3, 'talented', '/ˈtæləntɪd/', 'adj.', '有才能的；天才的'],
@@ -36,9 +36,9 @@ export const RAW_GRADE8_GROUP1: readonly Grade8Row[] = [
 ];
 
 export function acceptedAnswers(definition: string): string[] {
-  const answers = [definition, ...definition.split(/[；，、]/).map((segment) => segment.trim())];
-
-  return [...new Set(answers.filter(Boolean))];
+  return Array.from(
+    new Set([definition, ...definition.split(/[；，、]/u)].map((value) => value.trim()).filter(Boolean)),
+  );
 }
 
 export const TABLET_GROUP_WORDS: ChallengeWord[] = RAW_GRADE8_GROUP1.map(
@@ -56,7 +56,7 @@ export const TABLET_GROUP_WORDS: ChallengeWord[] = RAW_GRADE8_GROUP1.map(
   }),
 );
 
-export function chunkWordIds(wordIds: string[], size = 30): string[][] {
+export function chunkWordIds(wordIds: readonly string[], size = 30): string[][] {
   if (!Number.isInteger(size) || size <= 0) {
     throw new RangeError('Group size must be a positive integer.');
   }

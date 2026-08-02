@@ -4,6 +4,7 @@ import {
   GRADE8_UNIT1_GROUP1,
   TABLET_GROUP_WORDS,
   TABLET_LIBRARIES,
+  acceptedAnswers,
 } from './tabletLibrary';
 
 describe('tablet study library', () => {
@@ -45,11 +46,50 @@ describe('tablet study library', () => {
     ]);
   });
 
+  it('rejects invalid study group sizes', () => {
+    for (const size of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => chunkWordIds(['word-1'], size)).toThrow(
+        new RangeError('Group size must be a positive integer.'),
+      );
+    }
+  });
+
+  it('accepts complete and normalized definition segments from fixture data', () => {
+    const definition = TABLET_GROUP_WORDS.find((word) => word.lemma === 'intelligent')?.definition;
+    expect(definition).toBe('有才智的；聪明的');
+
+    const answers = acceptedAnswers(definition!);
+    expect(answers).toEqual(['有才智的；聪明的', '有才智的', '聪明的']);
+    expect(answers).toEqual([...new Set(answers)]);
+    expect(answers.every((answer) => answer.length > 0 && answer === answer.trim())).toBe(true);
+  });
+
   it('exposes the three tablet libraries with only grade eight as production data', () => {
-    expect(TABLET_LIBRARIES.map((library) => library.id)).toEqual([
-      'grade8-s1',
-      'core-seed-500',
-      'school-extension',
+    expect(TABLET_LIBRARIES).toEqual([
+      {
+        id: 'grade8-s1',
+        name: '八年级上册英语单词',
+        sourceLabel: '当前教材',
+        totalWords: 266,
+        unitCount: 9,
+        mockOnly: false,
+      },
+      {
+        id: 'core-seed-500',
+        name: '中小学核心种子词汇',
+        sourceLabel: '自有释义',
+        totalWords: 500,
+        unitCount: 17,
+        mockOnly: true,
+      },
+      {
+        id: 'school-extension',
+        name: '校本拓展英语词汇',
+        sourceLabel: '管理员导入',
+        totalWords: 30,
+        unitCount: 1,
+        mockOnly: true,
+      },
     ]);
     expect(TABLET_LIBRARIES.filter((library) => !library.mockOnly).map((library) => library.id)).toEqual([
       'grade8-s1',
