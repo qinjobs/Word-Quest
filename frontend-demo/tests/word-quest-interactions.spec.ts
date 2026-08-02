@@ -1,5 +1,197 @@
 import { expect, test, type Page } from '@playwright/test';
 
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    const instrumentedWindow = window as typeof window & {
+      microphoneRequests: number;
+      webSpeechRequests: number;
+    };
+    instrumentedWindow.microphoneRequests = 0;
+    instrumentedWindow.webSpeechRequests = 0;
+
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: {
+        getUserMedia: () => {
+          instrumentedWindow.microphoneRequests += 1;
+          throw new Error('The tablet demo must not request microphone access.');
+        },
+      },
+    });
+    Object.defineProperty(window, 'SpeechRecognition', {
+      configurable: true,
+      get: () => {
+        instrumentedWindow.webSpeechRequests += 1;
+        throw new Error('The tablet demo must not access Web Speech.');
+      },
+    });
+    Object.defineProperty(window, 'webkitSpeechRecognition', {
+      configurable: true,
+      get: () => {
+        instrumentedWindow.webSpeechRequests += 1;
+        throw new Error('The tablet demo must not access Web Speech.');
+      },
+    });
+  });
+});
+
+async function enterTabletChallenge(page: Page, query = '') {
+  await page.goto('/');
+  await page.evaluate(() => localStorage.clear());
+  await page.goto(`/${query}`);
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-02');
+  await page.getByLabel('账号').fill('student01');
+  await page.getByLabel('密码').fill('123456');
+  await page.getByRole('button', { name: '登录', exact: true }).click();
+  await page.getByRole('button', { name: /八年级上册英语单词/ }).click();
+  await page.getByRole('button', { name: '开始第1组' }).click();
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-09');
+}
+
+async function expectNoBrowserSpeechAccess(page: Page) {
+  expect(await page.evaluate(() => {
+    const instrumentedWindow = window as typeof window & {
+      microphoneRequests: number;
+      webSpeechRequests: number;
+    };
+    return {
+      microphoneRequests: instrumentedWindow.microphoneRequests,
+      webSpeechRequests: instrumentedWindow.webSpeechRequests,
+    };
+  })).toEqual({ microphoneRequests: 0, webSpeechRequests: 0 });
+}
+
+test('correct speech shows icon feedback then the standard answer', async ({ page }) => {
+  await enterTabletChallenge(page);
+
+  await expect(page.locator('.tablet-word-carousel')).toBeVisible();
+  await expect(page.locator('.tablet-word-card--current')).toContainText('dinosaur');
+  await expect(page.getByText('1 / 30', { exact: true })).toBeVisible();
+  await expect(page.getByText('离线语音模拟', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '作答', exact: true }).click();
+  await expect(page.getByText('正在聆听', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('instant-feedback')).toContainText('回答正确');
+  await expect(page.getByTestId('instant-feedback').locator('svg')).toHaveCount(1);
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-17');
+  await expect(page.getByTestId('standard-definition')).toHaveText('恐龙');
+  await expect(page.getByTestId('answer-result-label')).toHaveText('回答正确');
+  await expectNoBrowserSpeechAccess(page);
+});
+
+test('the deterministic second word produces wrong feedback', async ({ page }) => {
+  await enterTabletChallenge(page);
+  await page.getByRole('button', { name: '作答', exact: true }).click();
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-17');
+  await page.getByRole('button', { name: '下一个单词' }).click();
+  await expect(page.locator('.tablet-word-card--current')).toContainText('intelligent');
+
+  await page.getByRole('button', { name: '作答', exact: true }).click();
+  await expect(page.getByTestId('instant-feedback')).toContainText('回答错误');
+  await expect(page.getByTestId('instant-feedback').locator('svg')).toHaveCount(1);
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-17');
+  await expect(page.getByTestId('standard-definition')).toContainText('有才智的');
+  await expect(page.getByTestId('answer-result-label')).toHaveText('回答错误');
+});
+
+test('不会 skips recognition and opens UI-17 without instant error feedback', async ({ page }) => {
+  await enterTabletChallenge(page);
+
+  await page.getByRole('button', { name: '不会', exact: true }).click();
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-17');
+  await expect(page.getByTestId('answer-result-label')).toHaveText('不会');
+  await expect(page.getByTestId('instant-feedback')).toHaveCount(0);
+  await expectNoBrowserSpeechAccess(page);
+});
+
+test('no speech remains retryable and does not advance progress', async ({ page }) => {
+  await enterTabletChallenge(page, '?mockSpeech=no-speech');
+  await expect(page.getByText(/QA Mock.*no-speech/)).toBeVisible();
+
+  await page.getByRole('button', { name: '作答', exact: true }).click();
+  await expect(page.getByRole('alert')).toHaveText('未听到有效作答，请重试。');
+  await expect(page.getByText('1 / 30', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-09');
+  await expect(page.getByRole('button', { name: '作答', exact: true })).toBeEnabled();
+  const learningState = await page.evaluate(() => JSON.parse(localStorage.getItem('word-quest-demo-state-v2') ?? '{}'));
+  expect(Object.keys(learningState.results ?? {})).toHaveLength(0);
+  expect(learningState.activeWordId).toBe('g8s1-0001');
+});
+
+test('unavailable speech presents student-safe fixture copy without dispatch', async ({ page }) => {
+  await enterTabletChallenge(page, '?mockSpeech=unavailable');
+  await expect(page.getByText(/QA Mock.*unavailable/)).toBeVisible();
+
+  await page.getByRole('button', { name: '作答', exact: true }).click();
+  await expect(page.getByRole('alert')).toHaveText('评审数据不可用，请联系老师。');
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-09');
+  const learningState = await page.evaluate(() => JSON.parse(localStorage.getItem('word-quest-demo-state-v2') ?? '{}'));
+  expect(Object.keys(learningState.results ?? {})).toHaveLength(0);
+  expect(learningState.activeWordId).toBe('g8s1-0001');
+});
+
+test('blocked feedback audio keeps visual feedback and navigation', async ({ page }) => {
+  await enterTabletChallenge(page, '?mockAudio=blocked');
+  await expect(page.getByText(/QA Mock.*blocked/)).toBeVisible();
+
+  await page.getByRole('button', { name: '作答', exact: true }).click();
+  await expect(page.getByTestId('instant-feedback')).toContainText('回答正确');
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-17');
+  await expect(page.getByTestId('standard-definition')).toHaveText('恐龙');
+});
+
+test('first result reload resumes UI-09 with one result and word two active', async ({ page }) => {
+  await enterTabletChallenge(page);
+  await page.getByRole('button', { name: '作答', exact: true }).click();
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-17');
+
+  await page.reload();
+
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-09');
+  await expect(page.locator('.tablet-word-card--current')).toContainText('intelligent');
+  await expect(page.getByText('2 / 30', { exact: true })).toBeVisible();
+  const learningState = await page.evaluate(() => JSON.parse(localStorage.getItem('word-quest-demo-state-v2') ?? '{}'));
+  expect(Object.keys(learningState.results ?? {})).toHaveLength(1);
+  expect(learningState.activeWordId).toBe('g8s1-0002');
+});
+
+test('answer button ignores rapid duplicate activation and navigation aborts pending recognition', async ({ page }) => {
+  await enterTabletChallenge(page);
+  const answerButton = page.getByRole('button', { name: '作答', exact: true });
+  await answerButton.dblclick({ delay: 10 });
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-17');
+  let learningState = await page.evaluate(() => JSON.parse(localStorage.getItem('word-quest-demo-state-v2') ?? '{}'));
+  expect(Object.keys(learningState.results ?? {})).toHaveLength(1);
+
+  await page.getByRole('button', { name: '下一个单词' }).click();
+  await answerButton.click();
+  await expect(page.getByText('正在聆听', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '返回' }).click();
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-08');
+  await page.waitForTimeout(900);
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-08');
+  learningState = await page.evaluate(() => JSON.parse(localStorage.getItem('word-quest-demo-state-v2') ?? '{}'));
+  expect(Object.keys(learningState.results ?? {})).toHaveLength(1);
+});
+
+test('review UI-09 and UI-17 use immutable read-only fixtures', async ({ page }) => {
+  await page.goto('/?review=1');
+  const before = await page.evaluate(() => localStorage.getItem('word-quest-demo-state-v2'));
+
+  await openUi(page, 'UI-09');
+  await expect(page.getByTestId('review-fixture-notice')).toContainText('评审只读 Fixture');
+  await expect(page.locator('.tablet-word-card--current')).toContainText('dinosaur');
+  await expect(page.getByText('1 / 30', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '作答', exact: true })).toBeDisabled();
+
+  await openUi(page, 'UI-17');
+  await expect(page.getByTestId('standard-definition')).toHaveText('恐龙');
+  await expect(page.getByTestId('answer-result-label')).toHaveText('回答正确');
+  await page.getByRole('button', { name: '播放发音' }).click();
+  await expect(page.getByRole('status')).toContainText('发音 Mock');
+  await expect(page.getByText(/transcript|example/i)).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem('word-quest-demo-state-v2'))).toBe(before);
+});
+
 function parseRgb(color: string): [number, number, number] {
   const channels = color.match(/[\d.]+/g)?.slice(0, 3).map(Number);
   if (!channels || channels.length !== 3 || channels.some((channel) => !Number.isFinite(channel))) {
@@ -46,23 +238,6 @@ async function completeOnboarding(page: Page) {
   await expect(page.getByTestId('current-ui-id')).toHaveText('UI-07');
 }
 
-async function enterChallenge(page: Page) {
-  await completeOnboarding(page);
-  await page.getByRole('button', { name: '开始闯关' }).click();
-  await page.getByRole('button', { name: '进入本关' }).click();
-}
-
-async function answerWords(page: Page, answers: string[]) {
-  for (const answer of answers) {
-    await page.getByRole('button', { name: '文字作答' }).click();
-    await page.getByLabel('中文词义').fill(answer);
-    await page.getByRole('button', { name: '确认答案' }).click();
-    await page.getByRole('button', { name: '继续' }).click();
-  }
-}
-
-const CORRECT_ANSWERS = ['范围', '偏见', '预测', '福利', '大蒜', '好奇的', '旅程', '保护', '古代的', '改善'];
-
 test('startup shows session restoration before routing within one second', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByTestId('current-ui-id')).toHaveText('UI-01');
@@ -100,41 +275,8 @@ test('custom word survives reload and damaged custom storage falls back safely',
   await expect(page.getByTestId('phone-frame')).toBeVisible();
 });
 
-test('ten wrong answers produce accurate zero-hit settlement statistics', async ({ page }) => {
-  await page.goto('/');
-  await enterChallenge(page);
-  await answerWords(page, Array.from({ length: 5 }, () => '完全无关'));
-  await page.getByRole('button', { name: '下一页' }).click();
-  await answerWords(page, Array.from({ length: 5 }, () => '完全无关'));
-
-  await expect(page.getByRole('heading', { name: '本关完成' })).toBeVisible();
-  await expect(page.getByTestId('result-core-hit')).toHaveText('0');
-  await expect(page.getByTestId('result-correct-partial')).toHaveText('0');
-  await expect(page.getByTestId('result-review')).toHaveText('10');
-  await expect(page.getByTestId('feedback-new-learned')).toHaveText('5');
-  await expect(page.getByTestId('feedback-new-forgotten')).toHaveText('5');
-  await expect(page.getByTestId('feedback-new-forgotten-rate')).toHaveText('100%');
-  await expect(page.getByTestId('feedback-review-learned')).toHaveText('5');
-  await expect(page.getByTestId('feedback-review-forgotten')).toHaveText('5');
-  await expect(page.getByTestId('feedback-review-forgotten-rate')).toHaveText('100%');
-});
-
 test('core demo controls expose observable local behavior', async ({ page }) => {
   await page.goto('/?review=1');
-  await openUi(page, 'UI-09');
-  await page.getByRole('button', { name: '播放发音' }).click();
-  await expect(page.getByRole('status')).toContainText('正在播放');
-  await expect(page.getByRole('status')).toContainText('播放完成', { timeout: 1_000 });
-  await page.getByRole('button', { name: '文字作答' }).click();
-  await page.getByLabel('中文词义').fill('范围');
-  await page.getByRole('button', { name: '确认答案' }).click();
-  await page.getByRole('button', { name: '继续' }).click();
-  await expect(page.locator('.word-row--active')).toContainText('range');
-  await expect(page.getByRole('status')).toHaveText('发音待播放');
-  const reviewState = await page.evaluate(() => JSON.parse(localStorage.getItem('word-quest-demo-state-v1') ?? '{}'));
-  expect(Object.keys(reviewState.results ?? {})).toHaveLength(0);
-  expect(reviewState.activeWordId).toBe('w0001');
-
   await openUi(page, 'UI-31');
   const feedbackToggle = page.getByRole('button', { name: '答案后立即反馈' });
   await expect(feedbackToggle).toHaveAttribute('aria-pressed', 'true');
@@ -156,24 +298,6 @@ test('core demo controls expose observable local behavior', async ({ page }) => 
   await expect(page.getByRole('status')).toContainText('恢复完成', { timeout: 1_000 });
   await page.getByRole('button', { name: '返回今日' }).click();
   await expect(page.getByTestId('current-ui-id')).toHaveText('UI-07');
-});
-
-test('text answer keeps a visible way to dismiss the keyboard without losing the draft', async ({ page }) => {
-  await page.goto('/?review=1');
-  await openUi(page, 'UI-09');
-  await page.getByRole('button', { name: '文字作答' }).click();
-
-  const answer = page.getByLabel('中文词义');
-  await answer.fill('范围');
-  await expect(page.getByTestId('keyboard-dock')).toHaveAttribute('data-visible', 'true');
-
-  const dismiss = page.getByRole('button', { name: '收起键盘' });
-  await expect(dismiss).toBeVisible();
-  await dismiss.click();
-
-  await expect(page.getByTestId('keyboard-dock')).toHaveAttribute('data-visible', 'false');
-  await expect(answer).toHaveValue('范围');
-  await expect(page.getByRole('button', { name: '确认答案' })).toBeVisible();
 });
 
 test('navigating to another screen resets the shared mobile scroll position', async ({ page }) => {
@@ -249,134 +373,6 @@ test('custom vocabulary fields enforce readable bounds and the 500-word ceiling'
   await expect(page.getByRole('button', { name: '保存单词' })).toBeDisabled();
 });
 
-test('completed level can run an isolated voice preview and return to device settings', async ({ page }) => {
-  await page.goto('/');
-  await enterChallenge(page);
-  await answerWords(page, CORRECT_ANSWERS.slice(0, 5));
-  await page.getByRole('button', { name: '下一页' }).click();
-  await answerWords(page, CORRECT_ANSWERS.slice(5));
-  await expect(page.getByRole('heading', { name: '本关完成' })).toBeVisible();
-  await expect(page.getByTestId('feedback-new-learned')).toHaveText('5');
-  await expect(page.getByTestId('feedback-new-forgotten')).toHaveText('0');
-  await expect(page.getByTestId('feedback-new-forgotten-rate')).toHaveText('0%');
-  await expect(page.getByTestId('feedback-review-learned')).toHaveText('5');
-  await expect(page.getByTestId('feedback-review-forgotten')).toHaveText('0');
-  await expect(page.getByTestId('feedback-review-forgotten-rate')).toHaveText('0%');
-
-  await openUi(page, 'UI-32');
-  await page.getByRole('button', { name: '体验语音 Mock' }).click();
-  await page.getByRole('button', { name: '停止录音' }).click();
-  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-12', { timeout: 1_500 });
-  await page.getByRole('button', { name: '确认并评分' }).click();
-  await expect(page.getByRole('button', { name: '取消并返回设备设置' })).toBeVisible();
-  await expect(page.getByTestId('answer-feedback')).toBeVisible({ timeout: 1_500 });
-  await page.getByRole('button', { name: '继续' }).click();
-  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-32');
-});
-
-test('voice preview header back clears preview mode before normal challenge resumes', async ({ page }) => {
-  await page.goto('/');
-  await completeOnboarding(page);
-  await openUi(page, 'UI-32');
-  await page.getByRole('button', { name: '体验语音 Mock' }).click();
-  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-10');
-  await page.getByRole('button', { name: '返回' }).click();
-  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-32');
-
-  await openUi(page, 'UI-08');
-  await page.getByRole('button', { name: '进入本关' }).click();
-  await page.getByRole('button', { name: '文字作答' }).click();
-  await page.getByLabel('中文词义').fill('范围');
-  await page.getByRole('button', { name: '确认答案' }).click();
-  await page.getByRole('button', { name: '继续' }).click();
-  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-09');
-  await expect(page.locator('.word-row--active')).toContainText('prejudice');
-});
-
-test('review feedback fixtures override business feedback without mutating results', async ({ page }) => {
-  await page.goto('/');
-  await enterChallenge(page);
-  await page.getByRole('button', { name: '文字作答' }).click();
-  await page.getByLabel('中文词义').fill('范围');
-  await page.getByRole('button', { name: '确认答案' }).click();
-  await expect(page.getByTestId('answer-feedback')).toContainText('Correct');
-  await expect(page.getByTestId('answer-feedback')).toHaveAttribute('role', 'status');
-
-  await openUi(page, 'UI-15');
-  await expect(page.getByTestId('answer-feedback')).toContainText('Partial');
-  await expect(page.getByTestId('answer-feedback')).not.toContainText('Correct');
-  await expect(page.getByTestId('word-row')).toHaveCount(5);
-  await expect(page.getByTestId('word-row').first()).toContainText('range');
-  await expect(page.getByTestId('answer-feedback')).toContainText('范围；一系列');
-  await expect(page.getByTestId('answer-feedback')).not.toContainText('偏见；成见');
-  await openUi(page, 'UI-18');
-  await expect(page.getByText(/评审样例/)).toBeVisible();
-  await expect(page.getByText('10 / 10')).toBeVisible();
-  await expect(page.getByTestId('result-core-hit')).toHaveText('10');
-  await expect(page.getByTestId('result-correct-partial')).toHaveText('10');
-  await expect(page.getByTestId('result-grade-breakdown')).toHaveText('0 / 0 / 0');
-  await expect(page.getByTestId('result-review')).toHaveText('0');
-  await expect(page.getByTestId('feedback-new-learned')).toHaveText('5');
-  await expect(page.getByTestId('feedback-new-forgotten')).toHaveText('0');
-  await expect(page.getByTestId('feedback-new-forgotten-rate')).toHaveText('0%');
-  await expect(page.getByTestId('feedback-review-learned')).toHaveText('5');
-  await expect(page.getByTestId('feedback-review-forgotten')).toHaveText('0');
-  await expect(page.getByTestId('feedback-review-forgotten-rate')).toHaveText('0%');
-  await expect(page.getByTestId('report-date')).toHaveText('2026-08-01');
-  await expect(page.getByTestId('report-student-name')).toHaveText('学习者');
-  await expect(page.getByTestId('report-grade-band')).toHaveText('初中');
-  await expect(page.getByTestId('report-session-window')).toHaveText('19:00–19:12');
-  await expect(page.getByTestId('report-study-duration')).toHaveText('12 分钟');
-  await expect(page.getByTestId('report-purchased-hours')).toHaveText('30 小时');
-  await expect(page.getByTestId('report-remaining-hours')).toHaveText('29.8 小时');
-  await expect(page.getByTestId('report-vocabulary-name')).toHaveText('中小学核心种子词汇');
-  await expect(page.getByTestId('report-course-name')).toHaveText('Word Quest 核心词汇闯关');
-  await expect(page.getByTestId('report-round-label')).toHaveText('第 1 轮');
-  await expect(page.getByTestId('report-library-total')).toHaveText('500');
-  await expect(page.getByTestId('report-round-total')).toHaveText('10');
-  await expect(page.getByTestId('report-round-progress')).toHaveText('100%');
-  await expect(page.getByTestId('report-today-recognized')).toHaveText('10');
-  await expect(page.getByTestId('report-mastery-green')).toHaveText('10');
-  await expect(page.getByTestId('report-mastery-yellow')).toHaveText('0');
-  await expect(page.getByTestId('report-mastery-red')).toHaveText('0');
-  await expect(page.getByTestId('report-coach-comment')).toContainText('掌握扎实');
-  await expect(page.getByText('本地 Mock 演示数据')).toBeVisible();
-  const persisted = await page.evaluate(() => JSON.parse(localStorage.getItem('word-quest-demo-state-v1') ?? '{}'));
-  expect(Object.keys(persisted.results ?? {})).toHaveLength(1);
-  expect(persisted.activeWordId).toBe('word-prejudice');
-});
-
-test('mixed real answers calculate new and review feedback from completed word ids', async ({ page }) => {
-  await page.goto('/');
-  await enterChallenge(page);
-  await answerWords(page, ['范围', '先入为主的看法', '完全无关']);
-  await page.getByRole('button', { name: '不会' }).click();
-  await page.getByRole('button', { name: '继续' }).click();
-  await answerWords(page, ['大蒜']);
-  await page.getByRole('button', { name: '下一页' }).click();
-  await answerWords(page, CORRECT_ANSWERS.slice(5));
-
-  await expect(page.getByRole('heading', { name: '本关完成' })).toBeVisible();
-  await expect(page.getByTestId('result-core-hit')).toHaveText('7');
-  await expect(page.getByTestId('result-correct-partial')).toHaveText('8');
-  await expect(page.getByTestId('result-grade-breakdown')).toHaveText('1 / 1 / 1');
-  await expect(page.getByTestId('result-review')).toHaveText('2');
-  await expect(page.getByTestId('feedback-new-learned-label')).toHaveText('新学已完成词数');
-  await expect(page.getByTestId('feedback-new-learned')).toHaveText('5');
-  await expect(page.getByTestId('feedback-new-forgotten')).toHaveText('2');
-  await expect(page.getByTestId('feedback-new-forgotten-rate')).toHaveText('40%');
-  await expect(page.getByTestId('feedback-review-learned-label')).toHaveText('复习已完成词数');
-  await expect(page.getByTestId('feedback-review-learned')).toHaveText('5');
-  await expect(page.getByTestId('feedback-review-forgotten')).toHaveText('0');
-  await expect(page.getByTestId('feedback-review-forgotten-rate')).toHaveText('0%');
-  await expect(page.getByTestId('report-today-recognized')).toHaveText('10');
-  await expect(page.getByTestId('report-mastery-green')).toHaveText('7');
-  await expect(page.getByTestId('report-mastery-yellow')).toHaveText('1');
-  await expect(page.getByTestId('report-mastery-red')).toHaveText('2');
-  await expect(page.getByTestId('report-round-progress')).toHaveText('100%');
-  await expect(page.getByTestId('report-coach-comment')).toContainText('整体状态良好');
-});
-
 test('progress overview labels cumulative feedback as local mock data', async ({ page }) => {
   await page.goto('/?review=1');
   await openUi(page, 'UI-27');
@@ -447,29 +443,6 @@ test('learning feedback cohorts expose programmatic names', async ({ page }) => 
 
   await expect(page.getByRole('article', { name: '新学词汇反馈' })).toBeVisible();
   await expect(page.getByRole('article', { name: '复习词汇反馈' })).toBeVisible();
-});
-
-test('completed business state still renders a read-only page-zero review challenge', async ({ page }) => {
-  await page.goto('/');
-  await enterChallenge(page);
-  await answerWords(page, CORRECT_ANSWERS.slice(0, 5));
-  await page.getByRole('button', { name: '下一页' }).click();
-  await answerWords(page, CORRECT_ANSWERS.slice(5));
-  await expect(page.getByRole('heading', { name: '本关完成' })).toBeVisible();
-
-  await openUi(page, 'UI-09');
-  await expect(page.getByTestId('word-row')).toHaveCount(5);
-  await expect(page.getByTestId('word-row').first()).toContainText('range');
-  await expect(page.locator('.word-row--active')).toContainText('range');
-  await expect(page.getByRole('button', { name: '文字作答' })).toBeVisible();
-  await page.getByRole('button', { name: '文字作答' }).click();
-  await page.getByLabel('中文词义').fill('范围');
-  await page.getByRole('button', { name: '确认答案' }).click();
-
-  const persisted = await page.evaluate(() => JSON.parse(localStorage.getItem('word-quest-demo-state-v1') ?? '{}'));
-  expect(Object.keys(persisted.results ?? {})).toHaveLength(10);
-  expect(persisted.activeWordId).toBeNull();
-  expect(persisted.levelComplete).toBe(true);
 });
 
 test('selection controls expose radio semantics, navigation focus, and page help', async ({ page }) => {

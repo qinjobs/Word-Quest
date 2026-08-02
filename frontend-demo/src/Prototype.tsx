@@ -7,6 +7,7 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   ClockIcon,
+  CrossCircledIcon,
   Cross2Icon,
   DashboardIcon,
   DownloadIcon,
@@ -34,7 +35,6 @@ import {
   ResetIcon,
   RocketIcon,
   SpeakerLoudIcon,
-  StopIcon,
   TrashIcon,
   UpdateIcon,
 } from '@radix-ui/react-icons';
@@ -71,10 +71,12 @@ import {
   DAILY_GOALS,
   createInitialState,
   demoReducer,
-  selectVisibleWords,
+  selectWordWindow,
   type DemoAction,
   type DemoState,
 } from './demo/reducer';
+import { playFeedbackTone } from './demo/feedbackAudio';
+import { createBrowserMockSpeechRecognizer } from './demo/offlineSpeech';
 import { SPEECH_CAPABILITY_COPY } from './demo/speechCapabilities';
 import {
   GRADE8_UNIT1_GROUP1,
@@ -85,9 +87,9 @@ import {
   type LearningFeedbackMetrics,
 } from './demo/feedbackMetrics';
 import { calculateLearningReportMetrics } from './demo/learningReport';
-import { scoreAnswer } from './demo/scoring';
+import { scoreTabletAnswer } from './demo/scoring';
 import { clearDemoState, loadDemoStateSnapshot, saveDemoState } from './demo/storage';
-import type { Grade, UiId } from './demo/types';
+import type { TabletAnswerGrade, UiId } from './demo/types';
 import { TabletBottomSheet, TabletShell } from './tablet/TabletShell';
 
 type Navigate = (uiId: UiId) => void;
@@ -99,7 +101,22 @@ const NAV_IDS = new Set([
   'UI-27', 'UI-28', 'UI-29', 'UI-30', 'UI-31', 'UI-32', 'UI-33', 'UI-34',
 ]);
 const ScreenHelpContext = createContext<() => void>(() => undefined);
-const REVIEW_CHALLENGE_STATE = createInitialState();
+const REVIEW_STARTED_AT = '2026-08-02T00:00:00.000Z';
+const REVIEW_UI09_STATE: DemoState = Object.freeze({
+  ...createInitialState(),
+  authenticated: true,
+  onboardingComplete: true,
+  selectedLibraryId: 'grade8-s1',
+  selectedUnitId: GRADE8_UNIT1_GROUP1.unitId,
+  selectedGroupId: GRADE8_UNIT1_GROUP1.id,
+  sessionStartedAt: REVIEW_STARTED_AT,
+});
+const REVIEW_UI17_STATE: DemoState = Object.freeze(demoReducer(REVIEW_UI09_STATE, {
+  type: 'ANSWER_WORD',
+  wordId: TABLET_GROUP_WORDS[0]?.id ?? '',
+  answer: TABLET_GROUP_WORDS[0]?.accepted[0] ?? '',
+  answeredAt: '2026-08-02T00:00:01.000Z',
+}));
 const NEW_LEARNING_WORD_IDS = CHALLENGE_WORDS.slice(0, 5).map((word) => word.id);
 const REVIEW_WORD_IDS = CHALLENGE_WORDS.slice(5, 10).map((word) => word.id);
 const LEARNING_REPORT_DEMO = {
@@ -490,8 +507,6 @@ function TodayScreens({ uiId, state, dispatch, navigate, reviewDirect, reviewNav
   );
 }
 
-const GRADE_LABEL: Record<Grade, string> = { correct: 'Correct', partial: 'Partial', wrong: 'Wrong', revealed: 'Revealed' };
-
 function FeedbackCohortCard({
   kind,
   metrics,
@@ -518,71 +533,190 @@ function FeedbackCohortCard({
   );
 }
 
-function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, reviewDirect, feedbackEnabled, voicePreviewMode, finishVoicePreview }: {
+type SpeechStatus = 'ready' | 'listening' | 'transcribing' | 'evaluating' | 'no-speech' | 'unavailable';
+type MockSpeechScenario = 'no-speech' | 'unavailable' | null;
+
+const SPEECH_STATUS_COPY: Record<SpeechStatus, string> = {
+  ready: '离线语音已就绪',
+  listening: '正在聆听',
+  transcribing: '正在识别',
+  evaluating: '正在评测',
+  'no-speech': '未听到有效作答',
+  unavailable: '离线语音暂不可用',
+};
+
+const TABLET_RESULT_LABEL: Record<TabletAnswerGrade, string> = {
+  correct: '回答正确',
+  wrong: '回答错误',
+  revealed: '不会',
+};
+
+function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, reviewDirect, voicePreviewMode, finishVoicePreview }: {
   uiId: UiId;
   state: DemoState;
   dispatch: Dispatch<DemoAction>;
   navigate: Navigate;
   reviewNavigate: Navigate;
   reviewDirect: boolean;
-  feedbackEnabled: boolean;
   voicePreviewMode: boolean;
   finishVoicePreview: () => void;
 }) {
   const keyboard = useKeyboard();
-  const [answerMode, setAnswerMode] = useState(false);
-  const [answer, setAnswer] = useState('');
-  const [transcript, setTranscript] = useState('范围');
+  const controllerRef = useRef<AbortController | null>(null);
+  const feedbackTimerRef = useRef<number | null>(null);
+  const answeringRef = useRef(false);
+  const attemptedWordIdRef = useRef<string | null>(null);
+  const [speechStatus, setSpeechStatus] = useState<SpeechStatus>('ready');
+  const [instantFeedback, setInstantFeedback] = useState<'correct' | 'wrong' | null>(null);
   const [pronunciationStatus, setPronunciationStatus] = useState<'idle' | 'playing' | 'done'>('idle');
-  const [feedback, setFeedback] = useState<{ grade: Grade; definition: string; feedback: string } | null>(null);
-  const challengeState = reviewDirect ? REVIEW_CHALLENGE_STATE : state;
-  const visibleWords = selectVisibleWords(challengeState);
-  const activeWord = visibleWords.find((word) => challengeState.wordStates[word.id] === 'active');
-  const voiceWord = activeWord ?? ((voicePreviewMode || reviewDirect) ? CHALLENGE_WORDS[0] : undefined);
-  const pageComplete = visibleWords.every((word) => ['correct', 'partial', 'wrong', 'revealed'].includes(challengeState.wordStates[word.id]));
-  const routeWithinChallenge = reviewDirect ? reviewNavigate : navigate;
-  const exitChallengeFlow = useCallback((target: UiId) => {
-    keyboard.hide();
-    if (voicePreviewMode) {
-      finishVoicePreview();
-      navigate('UI-32');
-      return;
+  const mockSpeechScenario = useMemo<MockSpeechScenario>(() => {
+    const value = new URLSearchParams(window.location.search).get('mockSpeech');
+    return value === 'no-speech' || value === 'unavailable' ? value : null;
+  }, []);
+  const mockAudioBlocked = useMemo(
+    () => new URLSearchParams(window.location.search).get('mockAudio') === 'blocked',
+    [],
+  );
+  const recognizer = useMemo(() => {
+    if (mockSpeechScenario === 'no-speech') {
+      return createBrowserMockSpeechRecognizer({
+        fixtures: Object.fromEntries(TABLET_GROUP_WORDS.map((word) => [word.id, { kind: 'no-speech' as const }])),
+      });
     }
-    routeWithinChallenge(target);
-  }, [finishVoicePreview, keyboard, navigate, routeWithinChallenge, voicePreviewMode]);
+    if (mockSpeechScenario === 'unavailable') {
+      return createBrowserMockSpeechRecognizer({ fixtures: {} });
+    }
+    return createBrowserMockSpeechRecognizer();
+  }, [mockSpeechScenario]);
+  const routeWithinChallenge = reviewDirect ? reviewNavigate : navigate;
+  const challengeState = reviewDirect
+    ? (uiId === 'UI-17' ? REVIEW_UI17_STATE : REVIEW_UI09_STATE)
+    : state;
+  const stateActiveWord = TABLET_GROUP_WORDS.find((word) => word.id === challengeState.activeWordId);
+  const displayedActiveWordId = instantFeedback && attemptedWordIdRef.current
+    ? attemptedWordIdRef.current
+    : challengeState.activeWordId;
+  const displayState = displayedActiveWordId === challengeState.activeWordId
+    ? challengeState
+    : { ...challengeState, activeWordId: displayedActiveWordId };
+  const wordWindow = selectWordWindow(displayState);
+  const displayedWord = wordWindow[1];
+  const displayedIndex = displayedWord ? TABLET_GROUP_WORDS.findIndex((word) => word.id === displayedWord.id) : -1;
+  const qaMockLabels = [
+    mockSpeechScenario ? `mockSpeech=${mockSpeechScenario}` : null,
+    mockAudioBlocked ? 'mockAudio=blocked' : null,
+  ].filter((value): value is string => value !== null);
+
+  const clearPendingWork = useCallback(() => {
+    controllerRef.current?.abort();
+    controllerRef.current = null;
+    if (feedbackTimerRef.current !== null) {
+      window.clearTimeout(feedbackTimerRef.current);
+      feedbackTimerRef.current = null;
+    }
+    answeringRef.current = false;
+  }, []);
+
+  useEffect(() => () => clearPendingWork(), [clearPendingWork, uiId]);
 
   useEffect(() => {
-    if (pronunciationStatus !== 'playing') return undefined;
-    const timer = window.setTimeout(() => setPronunciationStatus('done'), 520);
-    return () => window.clearTimeout(timer);
-  }, [pronunciationStatus]);
+    if (uiId !== 'UI-09') return;
+    setSpeechStatus('ready');
+    setInstantFeedback(null);
+    attemptedWordIdRef.current = null;
+  }, [uiId]);
 
   useEffect(() => {
     setPronunciationStatus('idle');
-  }, [activeWord?.id]);
+  }, [challengeState.lastCompletedWordId]);
 
-  useEffect(() => {
-    if (reviewDirect || uiId !== 'UI-11') return undefined;
-    const timer = window.setTimeout(() => routeWithinChallenge('UI-12'), 650);
-    return () => window.clearTimeout(timer);
-  }, [reviewDirect, routeWithinChallenge, uiId]);
+  const playLocalCue = useCallback((kind: 'correct' | 'wrong') => {
+    if (mockAudioBlocked) {
+      void playFeedbackTone(kind, () => {
+        throw new DOMException('QA Mock blocked audio.', 'NotAllowedError');
+      });
+      return;
+    }
+    void playFeedbackTone(kind);
+  }, [mockAudioBlocked]);
 
-  useEffect(() => {
-    if (reviewDirect || uiId !== 'UI-13' || !voiceWord) return undefined;
-    const timer = window.setTimeout(() => {
-      const result = scoreAnswer(voiceWord, transcript);
-      if (activeWord && !voicePreviewMode) {
-        dispatch({ type: 'ANSWER_WORD', wordId: activeWord.id, answer: transcript });
+  const beginAnswer = useCallback(async () => {
+    if (answeringRef.current || reviewDirect || uiId !== 'UI-09' || !stateActiveWord) return;
+
+    clearPendingWork();
+    answeringRef.current = true;
+    const controller = new AbortController();
+    controllerRef.current = controller;
+    attemptedWordIdRef.current = stateActiveWord.id;
+    setInstantFeedback(null);
+    setSpeechStatus('listening');
+
+    try {
+      const recognition = await recognizer.recognize(stateActiveWord.id, {
+        signal: controller.signal,
+        onStatus: (status) => {
+          if (!controller.signal.aborted) setSpeechStatus(status);
+        },
+      });
+      if (controller.signal.aborted) return;
+
+      if (recognition.kind === 'no-speech') {
+        if (controllerRef.current === controller) {
+          controllerRef.current = null;
+          answeringRef.current = false;
+        }
+        setSpeechStatus('no-speech');
+        return;
       }
-      if (feedbackEnabled) {
-        setFeedback({ grade: result.grade, definition: voiceWord.definition, feedback: result.feedback });
-        routeWithinChallenge(result.grade === 'correct' ? 'UI-14' : result.grade === 'partial' ? 'UI-15' : 'UI-16');
-      } else {
-        exitChallengeFlow(Object.keys(state.results).length + 1 >= 10 ? 'UI-18' : 'UI-09');
+      if (recognition.kind === 'unavailable') {
+        console.error('Offline speech Mock fixture unavailable.', recognition.reason);
+        if (controllerRef.current === controller) {
+          controllerRef.current = null;
+          answeringRef.current = false;
+        }
+        setSpeechStatus('unavailable');
+        return;
       }
-    }, 650);
-    return () => window.clearTimeout(timer);
-  }, [activeWord, dispatch, exitChallengeFlow, feedbackEnabled, reviewDirect, routeWithinChallenge, state.results, transcript, uiId, voicePreviewMode, voiceWord]);
+
+      setSpeechStatus('evaluating');
+      const scored = scoreTabletAnswer(stateActiveWord, recognition.transcript);
+      dispatch({
+        type: 'ANSWER_WORD',
+        wordId: stateActiveWord.id,
+        answer: recognition.transcript,
+        answeredAt: new Date().toISOString(),
+      });
+      setInstantFeedback(scored.grade);
+      playLocalCue(scored.grade);
+      feedbackTimerRef.current = window.setTimeout(() => {
+        feedbackTimerRef.current = null;
+        controllerRef.current = null;
+        answeringRef.current = false;
+        routeWithinChallenge('UI-17');
+      }, scored.grade === 'correct' ? 600 : 800);
+    } catch (error) {
+      if (controllerRef.current === controller) {
+        controllerRef.current = null;
+        answeringRef.current = false;
+      }
+      if (error instanceof DOMException && error.name === 'AbortError') return;
+      console.error('Offline speech Mock failed.', error);
+      setSpeechStatus('unavailable');
+    }
+  }, [clearPendingWork, dispatch, playLocalCue, recognizer, reviewDirect, routeWithinChallenge, stateActiveWord, uiId]);
+
+  const revealWord = useCallback(() => {
+    if (answeringRef.current || reviewDirect || uiId !== 'UI-09' || !stateActiveWord) return;
+    clearPendingWork();
+    answeringRef.current = true;
+    dispatch({
+      type: 'REVEAL_WORD',
+      wordId: stateActiveWord.id,
+      answeredAt: new Date().toISOString(),
+    });
+    answeringRef.current = false;
+    routeWithinChallenge('UI-17');
+  }, [clearPendingWork, dispatch, reviewDirect, routeWithinChallenge, stateActiveWord, uiId]);
 
   if (uiId === 'UI-18') {
     const grades = Object.values(state.results);
@@ -677,100 +811,122 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, revi
     );
   }
 
-  const forcedGrade: Grade | null = uiId === 'UI-14' ? 'correct' : uiId === 'UI-15' ? 'partial' : uiId === 'UI-16' ? 'wrong' : uiId === 'UI-17' ? 'revealed' : null;
-  const forcedFeedback = forcedGrade ? {
-    grade: forcedGrade,
-    definition: voiceWord?.definition ?? '范围；一系列',
-    feedback: forcedGrade === 'correct' ? '回答包含本轮核心含义。' : forcedGrade === 'partial' ? '方向接近，还缺少“一系列”的概念。' : forcedGrade === 'revealed' ? '已查看答案，本词稍后再练。' : '本轮目标词义不匹配。',
-  } : null;
-  const displayedFeedback = reviewDirect && forcedFeedback ? forcedFeedback : feedback ?? forcedFeedback;
+  if (uiId === 'UI-17') {
+    const completedWord = TABLET_GROUP_WORDS.find((word) => word.id === challengeState.lastCompletedWordId);
+    const completedResult = completedWord ? challengeState.results[completedWord.id] : undefined;
+    const playPronunciation = () => {
+      if (feedbackTimerRef.current !== null) window.clearTimeout(feedbackTimerRef.current);
+      setPronunciationStatus('playing');
+      playLocalCue('correct');
+      feedbackTimerRef.current = window.setTimeout(() => {
+        feedbackTimerRef.current = null;
+        setPronunciationStatus('done');
+      }, 520);
+    };
+    const nextWord = () => {
+      keyboard.hide();
+      if (reviewDirect) {
+        reviewNavigate('UI-09');
+        return;
+      }
+      navigate(state.levelComplete ? 'UI-18' : 'UI-09');
+    };
 
-  const submitText = () => {
-    if (!activeWord || !answer.trim()) return;
+    return (
+      <section className="challenge-screen tablet-standard-answer">
+        <AppHeader uiId={uiId} title="标准答案" inverse onBack={() => routeWithinChallenge('UI-09')} />
+        {reviewDirect ? <p className="mock-note tablet-mock-disclosure" data-testid="review-fixture-notice"><InfoCircledIcon />评审只读 Fixture · 不写入学习进度</p> : null}
+        {qaMockLabels.length > 0 ? <p className="tablet-qa-mock"><InfoCircledIcon />QA Mock · {qaMockLabels.join(' · ')}</p> : null}
+        {completedWord && completedResult ? (
+          <article className="tablet-standard-card">
+            <span className={`tablet-result-label tablet-result-label--${completedResult.grade}`} data-testid="answer-result-label">{TABLET_RESULT_LABEL[completedResult.grade]}</span>
+            <p className="eyebrow">STANDARD ANSWER</p>
+            <h1>{completedWord.lemma}</h1>
+            <p className="tablet-standard-ipa">{completedWord.ipa}</p>
+            <div className="tablet-standard-definition"><small>标准中文释义</small><strong data-testid="standard-definition">{completedWord.definition}</strong></div>
+            <div className="tablet-pronunciation-row">
+              <button className="outline-button" type="button" onClick={playPronunciation}><SpeakerLoudIcon />播放发音</button>
+              <span role="status" aria-live="polite">{pronunciationStatus === 'playing' ? '发音 Mock 播放中' : pronunciationStatus === 'done' ? '发音 Mock 播放完成' : '发音 Mock 待播放'}</span>
+            </div>
+            <button className="primary-button" type="button" onClick={nextWord}>下一个单词<ArrowRightIcon /></button>
+          </article>
+        ) : (
+          <div className="tablet-standard-missing" role="alert"><ExclamationTriangleIcon /><strong>评审数据不可用，请联系老师。</strong></div>
+        )}
+      </section>
+    );
+  }
+
+  if (uiId === 'UI-09') {
+    const answerBusy = ['listening', 'transcribing', 'evaluating'].includes(speechStatus) || instantFeedback !== null;
+    const cardSlots = [
+      { position: 'previous', word: wordWindow[0], label: '上一词' },
+      { position: 'current', word: wordWindow[1], label: '当前词' },
+      { position: 'next', word: wordWindow[2], label: '下一词' },
+    ] as const;
+    const back = () => {
+      clearPendingWork();
+      keyboard.hide();
+      routeWithinChallenge('UI-08');
+    };
+
+    return (
+      <section className="challenge-screen tablet-answer-screen">
+        <AppHeader uiId={uiId} title="离线语音作答" inverse onBack={back} />
+        {reviewDirect ? <p className="mock-note tablet-mock-disclosure" data-testid="review-fixture-notice"><InfoCircledIcon />评审只读 Fixture · 不写入学习进度</p> : null}
+        <div className="tablet-challenge-heading">
+          <div><p className="eyebrow">{GRADE8_UNIT1_GROUP1.unitTitle} · 第1组</p><h1>离线语音模拟</h1></div>
+          <strong>{Math.max(1, displayedIndex + 1)} / {TABLET_GROUP_WORDS.length}</strong>
+        </div>
+        <div className="page-progress" aria-label={`学习进度 ${Math.max(1, displayedIndex + 1)} / ${TABLET_GROUP_WORDS.length}`}><span style={{ width: `${Math.max(1, displayedIndex + 1) / TABLET_GROUP_WORDS.length * 100}%` }} /></div>
+        {qaMockLabels.length > 0 ? <p className="tablet-qa-mock"><InfoCircledIcon />QA Mock · {qaMockLabels.join(' · ')}</p> : null}
+        <div className="tablet-word-carousel" aria-label="当前单词窗口">
+          {cardSlots.map(({ position, word, label }) => {
+            const previousGrade = position === 'previous' && word ? challengeState.results[word.id]?.grade : undefined;
+            return (
+              <article className={`tablet-word-card tablet-word-card--${position}`} key={position} aria-current={position === 'current' ? 'step' : undefined}>
+                <small>{label}</small>
+                {word ? <><strong>{word.lemma}</strong><span>{word.ipa}</span></> : <><strong>—</strong><span>{position === 'previous' ? '准备开始' : '本组完成'}</span></>}
+                {previousGrade ? <em>{TABLET_RESULT_LABEL[previousGrade]}</em> : null}
+                {position === 'current' && instantFeedback ? (
+                  <div className={`instant-feedback instant-feedback--${instantFeedback}`} data-testid="instant-feedback" role="status" aria-live="assertive">
+                    {instantFeedback === 'correct' ? <CheckCircledIcon /> : <CrossCircledIcon />}
+                    <strong>{TABLET_RESULT_LABEL[instantFeedback]}</strong>
+                  </div>
+                ) : null}
+              </article>
+            );
+          })}
+        </div>
+        <div className="tablet-answer-controls">
+          <div className={`tablet-speech-status tablet-speech-status--${speechStatus}`} role="status" aria-live="polite" aria-busy={answerBusy}>
+            {answerBusy && !instantFeedback ? <UpdateIcon className="spin" /> : <MobileIcon />}
+            <span><small>LOCAL MOCK · 不访问麦克风或网络</small><strong>{SPEECH_STATUS_COPY[speechStatus]}</strong></span>
+          </div>
+          {speechStatus === 'no-speech' ? <p className="tablet-answer-alert" role="alert">未听到有效作答，请重试。</p> : null}
+          {speechStatus === 'unavailable' ? <p className="tablet-answer-alert" role="alert">评审数据不可用，请联系老师。</p> : null}
+          <div className="tablet-answer-actions">
+            <button className="primary-button" type="button" disabled={reviewDirect || answerBusy || !stateActiveWord} onClick={() => { void beginAnswer(); }}>作答</button>
+            <button className="outline-button" type="button" disabled={reviewDirect || answerBusy || !stateActiveWord} onClick={revealWord}>不会</button>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  const returnFromCatalogState = () => {
     keyboard.hide();
-    const result = scoreAnswer(activeWord, answer);
-    if (!reviewDirect) dispatch({ type: 'ANSWER_WORD', wordId: activeWord.id, answer });
-    setAnswer('');
-    setAnswerMode(false);
-    if (reviewDirect || feedbackEnabled) {
-      setFeedback({ grade: result.grade, definition: activeWord.definition, feedback: result.feedback });
-      routeWithinChallenge(result.grade === 'correct' ? 'UI-14' : result.grade === 'partial' ? 'UI-15' : 'UI-16');
-    } else {
-      routeWithinChallenge(Object.keys(state.results).length + 1 >= 10 ? 'UI-18' : 'UI-09');
+    if (voicePreviewMode) {
+      finishVoicePreview();
+      navigate('UI-32');
+      return;
     }
+    routeWithinChallenge('UI-09');
   };
-
-  const reveal = () => {
-    if (!activeWord) return;
-    const result = scoreAnswer(activeWord, '', true);
-    if (!reviewDirect) dispatch({ type: 'REVEAL_WORD', wordId: activeWord.id });
-    if (reviewDirect || feedbackEnabled) {
-      setFeedback({ grade: 'revealed', definition: activeWord.definition, feedback: result.feedback });
-      routeWithinChallenge('UI-17');
-    } else {
-      routeWithinChallenge(Object.keys(state.results).length + 1 >= 10 ? 'UI-18' : 'UI-09');
-    }
-  };
-
-  const continueAfterFeedback = () => {
-    setFeedback(null);
-    if (voicePreviewMode) exitChallengeFlow('UI-32');
-    else if (reviewDirect) routeWithinChallenge('UI-09');
-    else if (state.levelComplete) routeWithinChallenge('UI-18');
-    else routeWithinChallenge('UI-09');
-  };
-
-  const cancelVoiceFlow = () => {
-    exitChallengeFlow(!activeWord && !reviewDirect ? 'UI-32' : 'UI-09');
-  };
-
-  const challengeTitle = challengeState.wordPage === 0 ? '第 1 页 · 5 词' : '第 2 页 · 5 词';
   return (
-    <section className="challenge-screen">
-      <AppHeader uiId={uiId} title={TITLE_BY_ID[uiId] || challengeTitle} inverse onBack={() => exitChallengeFlow('UI-08')} />
-      {reviewDirect ? <p className="mock-note tablet-mock-disclosure" data-testid="review-fixture-notice"><InfoCircledIcon />评审只读 Fixture · 不写入学习进度</p> : null}
-      <div className="challenge-meta"><div><p>本关 10 词</p><h1>{challengeTitle}</h1></div><span>{Object.keys(challengeState.results).length} / 10</span></div>
-      <div className="page-progress"><span style={{ width: `${Math.max(5, Object.keys(challengeState.results).length * 10)}%` }} /></div>
-      <div className="word-stack">
-        {visibleWords.map((word, index) => {
-          const wordState = challengeState.wordStates[word.id];
-          const active = wordState === 'active';
-          const completed = ['correct', 'partial', 'wrong', 'revealed'].includes(wordState);
-          return (
-            <article className={`word-row word-row--${wordState}`} data-testid="word-row" key={word.id}>
-              <div className="word-row__main"><span className="word-index">{challengeState.wordPage * 5 + index + 1}</span><div><strong>{word.lemma}</strong>{active ? <small>{word.ipa} · {word.partOfSpeech}</small> : completed ? <small>{word.definition}</small> : null}</div>{completed ? <span className="word-grade">{GRADE_LABEL[wordState as Grade]}</span> : active ? <span className="active-dot">当前</span> : <span className="locked-dot" />}</div>
-              {active && uiId === 'UI-09' ? (
-                <div className="active-panel">
-                  <button className="pronounce-button" type="button" onClick={() => setPronunciationStatus('playing')}><SpeakerLoudIcon />播放发音 <small>Mock 音频</small></button>
-                  <span className="pronounce-status" role="status" aria-live="polite">{pronunciationStatus === 'playing' ? '正在播放 Mock 发音' : pronunciationStatus === 'done' ? '播放完成' : '发音待播放'}</span>
-                  {answerMode ? (
-                    <div className="answer-editor">
-                      <div className="field answer-field">
-                        <div className="answer-field__heading">
-                          <label htmlFor="answer-word">中文词义</label>
-                          {keyboard.visible ? <button className="keyboard-dismiss-button" type="button" onClick={() => keyboard.hide()}>收起键盘</button> : null}
-                        </div>
-                        <KeyboardInput id="answer-word" value={answer} placeholder="输入你理解的中文含义" onChange={(event) => setAnswer(event.currentTarget.value)} />
-                      </div>
-                      <div className="inline-actions"><button type="button" onClick={() => { keyboard.hide(); setAnswerMode(false); }}>取消</button><button className="confirm-button" type="button" disabled={!answer.trim()} onClick={submitText}><CheckIcon />确认答案</button></div>
-                    </div>
-                  ) : (
-                    <div className="answer-actions"><button type="button" onClick={() => setAnswerMode(true)}><Pencil2Icon />文字作答</button><button type="button" onClick={() => routeWithinChallenge('UI-10')}><SpeakerLoudIcon />语音作答</button><button className="skip-button" type="button" onClick={reveal}>不会</button></div>
-                  )}
-                </div>
-              ) : null}
-            </article>
-          );
-        })}
-      </div>
-
-      {uiId === 'UI-10' ? <div className="voice-card voice-card--recording"><span className="voice-orbit"><StopIcon /></span><p className="eyebrow">RECORDING · MOCK</p><h2>正在录音</h2><p>请说出当前单词的中文词义。演示不会访问麦克风。</p><div className="voice-bars">{[38, 72, 54, 88, 62, 46, 76].map((height) => <span key={String(height)} style={{ height }} />)}</div><button className="primary-button" type="button" onClick={() => routeWithinChallenge('UI-11')}>停止录音</button><button className="text-button inverse" type="button" onClick={cancelVoiceFlow}>取消</button></div> : null}
-      {uiId === 'UI-11' ? <div className="voice-card"><UpdateIcon className="voice-loader spin" /><p className="eyebrow">TRANSCRIBING · MOCK</p><h2>正在转写中文</h2><p>本地确定性流程正在准备演示文本“{transcript}”。</p><button className="text-button inverse" type="button" onClick={cancelVoiceFlow}>取消转写</button></div> : null}
-      {uiId === 'UI-12' ? <div className="voice-card confirm-transcript"><p className="eyebrow">CONFIRM TRANSCRIPT</p><h2>确认转写文本</h2><Field id="transcript" label="确认中文转写" value={transcript} onChange={setTranscript} /><button className="primary-button" type="button" onClick={() => { keyboard.hide(); routeWithinChallenge('UI-13'); }}>确认并评分</button><button className="text-button inverse" type="button" onClick={() => routeWithinChallenge('UI-10')}>重新录音</button></div> : null}
-      {uiId === 'UI-13' ? <div className="voice-card"><UpdateIcon className="voice-loader spin" /><p className="eyebrow">EVALUATING · LOCAL MOCK</p><h2>正在评测词义</h2><p>使用本地固定规则比对标准义、可接受表达和冲突概念。</p><button className="text-button inverse" type="button" onClick={cancelVoiceFlow}>{voicePreviewMode || !activeWord ? '取消并返回设备设置' : '取消并返回单词作答'}</button></div> : null}
-      {displayedFeedback ? <div className={`feedback-card feedback-card--${displayedFeedback.grade}`} data-testid="answer-feedback" role="status" aria-live="polite"><div className="feedback-heading"><span>{displayedFeedback.grade === 'correct' ? <CheckCircledIcon /> : displayedFeedback.grade === 'partial' ? <InfoCircledIcon /> : <ExclamationTriangleIcon />}</span><div><small>本地规则结果</small><h2>{GRADE_LABEL[displayedFeedback.grade]}</h2></div></div><p>{displayedFeedback.feedback}</p><div className="definition-answer"><small>标准词义</small><strong>{displayedFeedback.definition}</strong></div><button className="primary-button" type="button" onClick={continueAfterFeedback}>继续</button></div> : null}
-      {pageComplete && !displayedFeedback && !challengeState.levelComplete ? <button className="next-page-button" type="button" onClick={() => { if (reviewDirect) return; dispatch({ type: 'GO_TO_WORD_PAGE', page: 1 }); routeWithinChallenge('UI-09'); }}>下一页<ArrowRightIcon /></button> : null}
-      <p className="challenge-disclaimer">语音、转写和评分均为本地 Mock 状态，不连接真实服务。</p>
+    <section className="challenge-screen tablet-legacy-state">
+      <AppHeader uiId={uiId} title={TITLE_BY_ID[uiId] ?? '历史学习状态'} inverse onBack={returnFromCatalogState} />
+      <div className="tablet-legacy-state__card"><InfoCircledIcon /><p className="eyebrow">CATALOG ONLY · MOCK</p><h1>{TITLE_BY_ID[uiId]}</h1><p>该历史拆分状态保留用于页面目录评审；当前主流程已合并到 UI-09 的离线语音状态机。</p><button className="primary-button" type="button" onClick={returnFromCatalogState}>{voicePreviewMode ? '返回设备设置' : '返回单词作答'}</button></div>
     </section>
   );
 }
@@ -949,7 +1105,7 @@ export default function Prototype() {
   let content: ReactNode;
   if (mainGroup === 'auth') content = <AuthScreens uiId={currentUiId} state={state} dispatch={dispatch} navigate={navigate} reviewDirect={reviewDirect} />;
   else if (mainGroup === 'today') content = <TodayScreens uiId={currentUiId} state={state} dispatch={dispatch} navigate={navigate} reviewDirect={reviewDirect} reviewNavigate={inspect} />;
-  else if (mainGroup === 'learning') content = <ChallengeScreen key={reviewDirect ? currentUiId : voicePreviewMode ? 'voice-preview' : 'business'} uiId={currentUiId} state={state} dispatch={dispatch} navigate={navigate} reviewNavigate={inspect} reviewDirect={reviewDirect} feedbackEnabled={feedbackEnabled} voicePreviewMode={voicePreviewMode} finishVoicePreview={finishVoicePreview} />;
+  else if (mainGroup === 'learning') content = <ChallengeScreen key={reviewDirect ? currentUiId : voicePreviewMode ? 'voice-preview' : 'business'} uiId={currentUiId} state={state} dispatch={dispatch} navigate={navigate} reviewNavigate={inspect} reviewDirect={reviewDirect} voicePreviewMode={voicePreviewMode} finishVoicePreview={finishVoicePreview} />;
   else if (mainGroup === 'vocabulary') content = <VocabularyScreens uiId={currentUiId} navigate={navigate} customListName={customListName} setCustomListName={setCustomListName} customWords={customWords} setCustomWords={setCustomWords} ruleApproved={ruleApproved} setRuleApproved={setRuleApproved} openRuleSheet={() => setRuleSheetOpen(true)} />;
   else if (mainGroup === 'progress') content = <ProgressScreens uiId={currentUiId} navigate={navigate} />;
   else if (mainGroup === 'settings') content = <SettingsScreens uiId={currentUiId} state={state} dispatch={dispatch} navigate={navigate} openResetSheet={() => setResetSheetOpen(true)} feedbackEnabled={feedbackEnabled} setFeedbackEnabled={setFeedbackEnabled} openExportSheet={() => { setCopyStatus('idle'); setExportSheetOpen(true); }} startVoicePreview={startVoicePreview} />;
