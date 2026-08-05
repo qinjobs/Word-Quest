@@ -1555,6 +1555,16 @@ test('production transaction code has no overwrite-capable fs.rename calls', asy
   assert.doesNotMatch(buildSource, /\bfs\.rename\s*\(/);
 });
 
+test('build script uses chmod syntax supported by both macOS and Linux', async () => {
+  const source = await fs.readFile(BUILD_SCRIPT_PATH, 'utf8');
+
+  assert.doesNotMatch(
+    source,
+    /\bchmod\s+[^\n]*\s--(?:\s|$)/,
+    'BSD chmod treats GNU-style -- as a file name',
+  );
+});
+
 test('build records lock and staging identities before arming their cleanup', async () => {
   const source = await fs.readFile(BUILD_SCRIPT_PATH, 'utf8');
   const helperIndex = source.indexOf('compile_rename_noreplace_helper\n');

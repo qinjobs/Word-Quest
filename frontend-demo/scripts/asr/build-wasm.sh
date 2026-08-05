@@ -266,7 +266,7 @@ int main(int argc, char **argv) {
   return 0;
 }
 RENAME_NOREPLACE_C
-  chmod 700 -- "$RENAME_NOREPLACE_HELPER"
+  chmod 700 "$RENAME_NOREPLACE_HELPER"
   if [[ -L "$RENAME_NOREPLACE_HELPER" || ! -f "$RENAME_NOREPLACE_HELPER" || ! -x "$RENAME_NOREPLACE_HELPER" ]]; then
     printf 'compiled rename-no-replace helper is not a regular executable: %s\n' \
       "$RENAME_NOREPLACE_HELPER" >&2
