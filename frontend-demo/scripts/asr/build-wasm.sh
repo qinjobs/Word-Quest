@@ -516,6 +516,9 @@ if [[ -L "$SOURCE_ROOT/build-wasm-simd-asr.sh" || ! -x "$SOURCE_ROOT/build-wasm-
   exit 1
 fi
 
+CURRENT_STAGE="source-single-thread-patch"
+node "$SCRIPT_DIRECTORY/apply-single-thread-patch.mjs" "$SOURCE_ROOT"
+
 CURRENT_STAGE="model-download"
 (
   cd -- "$FRONTEND_ROOT"

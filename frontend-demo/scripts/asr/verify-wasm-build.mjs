@@ -18,6 +18,11 @@ const EXPECTED_OUTPUT_FILES = Object.freeze([...EXPECTED_RUNTIME_FILES, MANIFEST
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 const READ_ONLY_NO_FOLLOW = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0);
 const HASH_BUFFER_SIZE = 1024 * 1024;
+const MAX_RUNTIME_WASM_BYTES = 256 * 1024 * 1024;
+const WASM_MAGIC_AND_VERSION = Buffer.from([
+  0x00, 0x61, 0x73, 0x6d,
+  0x01, 0x00, 0x00, 0x00,
+]);
 
 export class WasmBuildVerificationError extends Error {
   constructor(message, options = {}) {
@@ -198,6 +203,188 @@ async function hashHandle(handle) {
   return { sizeBytes: position, sha256: hash.digest('hex') };
 }
 
+async function readArtifactBounded(outputRoot, name, maximumBytes) {
+  const filePath = resolveContainedFile(outputRoot, name);
+  const { handle, stats: openedStats } = await openRegularNoFollow(
+    filePath,
+    'runtime artifact',
+    name,
+  );
+  try {
+    if (openedStats.size > maximumBytes) {
+      throw invalid(`runtime artifact exceeds semantic verification limit: ${name}`);
+    }
+    const contents = await handle.readFile();
+    const [finalHandleStats, finalPathStats] = await Promise.all([
+      handle.stat(),
+      fs.lstat(filePath),
+    ]);
+    assertSameRegularFile(finalPathStats, finalHandleStats, 'runtime artifact', name);
+    if (
+      identityOf(openedStats) !== identityOf(finalHandleStats)
+      || finalHandleStats.size !== contents.length
+    ) {
+      throw invalid(`runtime artifact changed during semantic verification: ${name}`);
+    }
+    return contents;
+  } finally {
+    await handle.close();
+  }
+}
+
+class WasmCursor {
+  constructor(bytes, start = 0, end = bytes.length) {
+    this.bytes = bytes;
+    this.offset = start;
+    this.end = end;
+  }
+
+  readByte() {
+    if (this.offset >= this.end) throw new Error('unexpected end of module');
+    return this.bytes[this.offset++];
+  }
+
+  readUnsignedLeb(maximumBytes, maximumValue) {
+    let value = 0n;
+    for (let index = 0; index < maximumBytes; index += 1) {
+      const byte = this.readByte();
+      value |= BigInt(byte & 0x7f) << BigInt(index * 7);
+      if ((byte & 0x80) === 0) {
+        if (value > maximumValue) throw new Error('unsigned LEB128 value overflow');
+        return value;
+      }
+    }
+    throw new Error('unterminated unsigned LEB128 value');
+  }
+
+  readU32() {
+    return Number(this.readUnsignedLeb(5, 0xffff_ffffn));
+  }
+
+  readU64() {
+    return this.readUnsignedLeb(10, 0xffff_ffff_ffff_ffffn);
+  }
+
+  skip(length) {
+    if (!Number.isSafeInteger(length) || length < 0 || length > this.end - this.offset) {
+      throw new Error('section payload exceeds module bounds');
+    }
+    this.offset += length;
+  }
+
+  readName() {
+    this.skip(this.readU32());
+  }
+
+  section(length) {
+    if (!Number.isSafeInteger(length) || length < 0 || length > this.end - this.offset) {
+      throw new Error('section payload exceeds module bounds');
+    }
+    const section = new WasmCursor(this.bytes, this.offset, this.offset + length);
+    this.offset += length;
+    return section;
+  }
+
+  assertFinished(label) {
+    if (this.offset !== this.end) throw new Error(`${label} has trailing bytes`);
+  }
+}
+
+function readMemoryType(cursor) {
+  const flags = cursor.readU32();
+  if ((flags & ~0x07) !== 0) throw new Error('memory type has unknown flags');
+  const hasMaximum = (flags & 0x01) !== 0;
+  const shared = (flags & 0x02) !== 0;
+  const memory64 = (flags & 0x04) !== 0;
+  if (shared && !hasMaximum) throw new Error('shared memory requires a maximum');
+  if (memory64) cursor.readU64();
+  else cursor.readU32();
+  if (hasMaximum) {
+    if (memory64) cursor.readU64();
+    else cursor.readU32();
+  }
+  return { shared };
+}
+
+function readTableType(cursor) {
+  cursor.readByte();
+  const flags = cursor.readU32();
+  if (flags !== 0 && flags !== 1) throw new Error('table type has unknown flags');
+  cursor.readU32();
+  if (flags === 1) cursor.readU32();
+}
+
+function inspectImportSection(cursor) {
+  const count = cursor.readU32();
+  for (let index = 0; index < count; index += 1) {
+    cursor.readName();
+    cursor.readName();
+    const kind = cursor.readByte();
+    if (kind === 0x00) {
+      cursor.readU32();
+    } else if (kind === 0x01) {
+      readTableType(cursor);
+    } else if (kind === 0x02) {
+      if (readMemoryType(cursor).shared) {
+        throw invalid('WebAssembly module imports shared memory');
+      }
+    } else if (kind === 0x03) {
+      cursor.readByte();
+      const mutable = cursor.readByte();
+      if (mutable !== 0 && mutable !== 1) throw new Error('global type has invalid mutability');
+    } else if (kind === 0x04) {
+      if (cursor.readByte() !== 0x00) throw new Error('tag type has invalid attribute');
+      cursor.readU32();
+    } else {
+      throw new Error('import has unknown kind');
+    }
+  }
+  cursor.assertFinished('import section');
+}
+
+function inspectMemorySection(cursor) {
+  const count = cursor.readU32();
+  for (let index = 0; index < count; index += 1) {
+    if (readMemoryType(cursor).shared) {
+      throw invalid('WebAssembly module defines shared memory');
+    }
+  }
+  cursor.assertFinished('memory section');
+}
+
+function verifySingleThreadedWasm(bytes) {
+  try {
+    if (
+      bytes.length < WASM_MAGIC_AND_VERSION.length
+      || !bytes.subarray(0, WASM_MAGIC_AND_VERSION.length).equals(WASM_MAGIC_AND_VERSION)
+    ) {
+      throw new Error('invalid magic or version');
+    }
+    if (!WebAssembly.validate(bytes)) throw new Error('WebAssembly validation failed');
+
+    const cursor = new WasmCursor(bytes, WASM_MAGIC_AND_VERSION.length);
+    while (cursor.offset < cursor.end) {
+      const sectionId = cursor.readByte();
+      if (sectionId > 13) throw new Error('unknown section id');
+      const section = cursor.section(cursor.readU32());
+      if (sectionId === 0x02) inspectImportSection(section);
+      else if (sectionId === 0x05) inspectMemorySection(section);
+    }
+  } catch (cause) {
+    if (cause instanceof WasmBuildVerificationError) throw cause;
+    throw invalid('malformed WebAssembly module', cause);
+  }
+}
+
+async function verifySingleThreadedRuntime(outputRoot) {
+  const wasm = await readArtifactBounded(
+    outputRoot,
+    'sherpa-onnx-wasm-main-asr.wasm',
+    MAX_RUNTIME_WASM_BYTES,
+  );
+  verifySingleThreadedWasm(wasm);
+}
+
 async function verifyArtifact(outputRoot, artifact) {
   const filePath = resolveContainedFile(outputRoot, artifact.name);
   const label = 'runtime artifact';
@@ -266,6 +453,7 @@ export async function verifyWasmBuild(outputDir, { lockPath } = {}) {
   for (const artifact of runtimeManifest.files) {
     await verifyArtifact(outputRoot, artifact);
   }
+  await verifySingleThreadedRuntime(outputRoot);
   return {
     outputDir: outputRoot,
     runtimeVersion: runtimeManifest.runtimeVersion,

@@ -1,0 +1,27 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 0a0e39b6..dc34b5d9 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -333,9 +333,4 @@
+ if(SHERPA_ONNX_ENABLE_WASM)
+   add_definitions(-DSHERPA_ONNX_ENABLE_WASM=1)
+-  # Build every wasm artifact with pthread/atomics support so the .a files
+-  # can be linked with the threaded ONNX Runtime prebuild and a wasm module
+-  # that pre-spawns a worker pool. Browsers require COOP/COEP headers to
+-  # expose SharedArrayBuffer; wasm/serve.py is provided for that.
+-  string(APPEND CMAKE_C_FLAGS " -pthread")
+-  string(APPEND CMAKE_CXX_FLAGS " -pthread -fexceptions")
++  string(APPEND CMAKE_CXX_FLAGS " -fexceptions")
+ endif()
+diff --git a/wasm/asr/CMakeLists.txt b/wasm/asr/CMakeLists.txt
+index 642b4613..19431de6 100644
+--- a/wasm/asr/CMakeLists.txt
++++ b/wasm/asr/CMakeLists.txt
+@@ -39,7 +39,6 @@ list(JOIN mangled_exported_functions "," all_exported_functions)
+ include_directories(${CMAKE_SOURCE_DIR})
+ set(MY_FLAGS " -s FORCE_FILESYSTEM=1 -s INITIAL_MEMORY=512MB -s ALLOW_MEMORY_GROWTH=1")
+ string(APPEND MY_FLAGS " -sSTACK_SIZE=10485760 ") # 10MB
+-string(APPEND MY_FLAGS " -pthread -sPTHREAD_POOL_SIZE=4 ")
+ string(APPEND MY_FLAGS " -sEXPORTED_FUNCTIONS=[_CopyHeap,_malloc,_free,${all_exported_functions}] ")
+ string(APPEND MY_FLAGS "--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/assets@. ")
+ string(APPEND MY_FLAGS " -sEXPORTED_RUNTIME_METHODS=['ccall','stringToUTF8','setValue','getValue','lengthBytesUTF8','UTF8ToString','HEAPU8','HEAP16','HEAP32','HEAPU32','HEAPF32','HEAPF64'] ")

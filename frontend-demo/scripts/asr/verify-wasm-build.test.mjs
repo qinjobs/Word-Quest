@@ -31,6 +31,35 @@ const BUILD_SCRIPT_PATH = path.resolve(import.meta.dirname, 'build-wasm.sh');
 
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
+const WASM_HEADER = Buffer.from([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
+
+function wasmWithSections(...sections) {
+  return Buffer.concat([WASM_HEADER, ...sections.map(({ id, payload }) => Buffer.from([
+    id,
+    payload.length,
+    ...payload,
+  ]))]);
+}
+
+function wasmWithDefinedMemory(flags) {
+  const limits = flags & 0x01 ? [flags, 0x01, 0x01] : [flags, 0x01];
+  return wasmWithSections({ id: 0x05, payload: [0x01, ...limits] });
+}
+
+function wasmWithImportedMemory(flags) {
+  const limits = flags & 0x01 ? [flags, 0x01, 0x01] : [flags, 0x01];
+  return wasmWithSections({
+    id: 0x02,
+    payload: [
+      0x01,
+      0x01, 0x6d,
+      0x03, 0x6d, 0x65, 0x6d,
+      0x02,
+      ...limits,
+    ],
+  });
+}
+
 async function makeFixture(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'word-quest-wasm-verify-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
@@ -39,7 +68,14 @@ async function makeFixture(t) {
 
   const payloads = new Map();
   for (const name of RUNTIME_FILES) {
-    const bytes = Buffer.from(`fixture:${name}\n`);
+    let bytes = Buffer.from(`fixture:${name}\n`);
+    if (name === 'sherpa-onnx-asr.js') {
+      bytes = Buffer.from('const config = { numThreads: 1 };\n');
+    } else if (name === 'sherpa-onnx-wasm-main-asr.js') {
+      bytes = Buffer.from('var Module = {};\n');
+    } else if (name === 'sherpa-onnx-wasm-main-asr.wasm') {
+      bytes = wasmWithDefinedMemory(0x00);
+    }
     payloads.set(name, bytes);
     await fs.writeFile(path.join(outputDir, name), bytes);
   }
@@ -57,6 +93,16 @@ async function makeFixture(t) {
   };
   await writeManifest(outputDir, manifest);
   return { root, outputDir, manifest, payloads };
+}
+
+async function replaceArtifact(outputDir, manifest, name, bytes) {
+  const payload = Buffer.from(bytes);
+  await fs.writeFile(path.join(outputDir, name), payload);
+  const artifact = manifest.files.find((entry) => entry.name === name);
+  assert.ok(artifact, `missing fixture manifest entry: ${name}`);
+  artifact.sizeBytes = payload.length;
+  artifact.sha256 = sha256(payload);
+  await writeManifest(outputDir, manifest);
 }
 
 async function writeManifest(outputDir, manifest) {
@@ -149,6 +195,109 @@ test('accepts the exact verified SIMD runtime artifact set', async (t) => {
   assert.equal(result.variant, VARIANT);
   assert.deepEqual(result.files.map(({ name }) => name), RUNTIME_FILES);
 });
+
+test('accepts a non-shared WebAssembly memory and ignores wrapper numThreads config', async (t) => {
+  const { outputDir } = await makeFixture(t);
+
+  await verifyWasmBuild(outputDir);
+});
+
+test('accepts the valid data-count section position before the code section', async (t) => {
+  const { outputDir, manifest } = await makeFixture(t);
+  await replaceArtifact(
+    outputDir,
+    manifest,
+    'sherpa-onnx-wasm-main-asr.wasm',
+    wasmWithSections(
+      { id: 0x05, payload: [0x01, 0x00, 0x01] },
+      { id: 0x0c, payload: [0x00] },
+      { id: 0x0a, payload: [0x00] },
+    ),
+  );
+
+  await verifyWasmBuild(outputDir);
+});
+
+test('ignores pthread words in runtime JavaScript comments and strings', async (t) => {
+  const { outputDir, manifest } = await makeFixture(t);
+  await replaceArtifact(
+    outputDir,
+    manifest,
+    'sherpa-onnx-wasm-main-asr.js',
+    [
+      'var Module = {};',
+      '// PThread, PTHREAD_POOL_SIZE, and new WebAssembly.Memory({shared:true}) are unsupported.',
+      'const buildNote = "new WebAssembly.Memory({ initial: 1, shared: true }) is forbidden";',
+    ].join('\n'),
+  );
+
+  await verifyWasmBuild(outputDir);
+});
+
+test('ignores executable-looking shared-memory JavaScript text when the Wasm memory is private', async (t) => {
+  const { outputDir, manifest } = await makeFixture(t);
+  await replaceArtifact(
+    outputDir,
+    manifest,
+    'sherpa-onnx-wasm-main-asr.js',
+    'var Module = {};\nnew WebAssembly.Memory({ initial: 1, maximum: 1, shared: true });\n',
+  );
+
+  await verifyWasmBuild(outputDir);
+});
+
+test('rejects an old pthread runtime fixture because its WebAssembly imports shared memory', async (t) => {
+  const { outputDir, manifest } = await makeFixture(t);
+  await replaceArtifact(
+    outputDir,
+    manifest,
+    'sherpa-onnx-wasm-main-asr.js',
+    'var Module = {};\nPThread.init();\nconst PTHREAD_POOL_SIZE = 4;\n',
+  );
+  await replaceArtifact(
+    outputDir,
+    manifest,
+    'sherpa-onnx-wasm-main-asr.wasm',
+    wasmWithImportedMemory(0x03),
+  );
+
+  await assert.rejects(
+    verifyWasmBuild(outputDir),
+    /WebAssembly module imports shared memory/,
+  );
+});
+
+test('rejects a defined shared WebAssembly memory', async (t) => {
+  const { outputDir, manifest } = await makeFixture(t);
+  await replaceArtifact(
+    outputDir,
+    manifest,
+    'sherpa-onnx-wasm-main-asr.wasm',
+    wasmWithDefinedMemory(0x03),
+  );
+
+  await assert.rejects(
+    verifyWasmBuild(outputDir),
+    /WebAssembly module defines shared memory/,
+  );
+});
+
+for (const [label, bytes] of [
+  ['invalid magic', Buffer.from([0x00, 0x61, 0x73, 0x00, 0x01, 0x00, 0x00, 0x00])],
+  ['unsupported version', Buffer.from([0x00, 0x61, 0x73, 0x6d, 0x02, 0x00, 0x00, 0x00])],
+  ['truncated section', Buffer.concat([WASM_HEADER, Buffer.from([0x05, 0x04, 0x01])])],
+  ['overflowing section length', Buffer.concat([
+    WASM_HEADER,
+    Buffer.from([0x05, 0x80, 0x80, 0x80, 0x80, 0x10]),
+  ])],
+]) {
+  test(`rejects malformed WebAssembly: ${label}`, async (t) => {
+    const { outputDir, manifest } = await makeFixture(t);
+    await replaceArtifact(outputDir, manifest, 'sherpa-onnx-wasm-main-asr.wasm', bytes);
+
+    await assert.rejects(verifyWasmBuild(outputDir), /malformed WebAssembly module/);
+  });
+}
 
 test('rejects a missing runtime file', async (t) => {
   const { outputDir } = await makeFixture(t);
@@ -1520,6 +1669,23 @@ test('source EXIT cleanup is armed immediately after pinned checkout HEAD is con
   assert.notEqual(resetIndex, -1);
   assert.ok(armIndex > checkoutIndex, 'cleanup must be armed after checkout');
   assert.ok(armIndex < resetIndex, 'cleanup must be armed before reset/clean can fail');
+});
+
+test('build applies the exact tracked single-thread patch after cleanup and before building', async () => {
+  const source = await fs.readFile(BUILD_SCRIPT_PATH, 'utf8');
+  const sourceCleanIndex = source.indexOf('CURRENT_STAGE="source-clean"');
+  const patchStageIndex = source.indexOf('CURRENT_STAGE="source-single-thread-patch"');
+  const verifiedApplyIndex = source.indexOf(
+    'node "$SCRIPT_DIRECTORY/apply-single-thread-patch.mjs" "$SOURCE_ROOT"',
+  );
+  const modelDownloadIndex = source.indexOf('CURRENT_STAGE="model-download"');
+  const dockerBuildIndex = source.indexOf('CURRENT_STAGE="docker-build"');
+
+  assert.ok(sourceCleanIndex < patchStageIndex, 'patching must follow the exact pinned cleanup');
+  assert.ok(patchStageIndex < verifiedApplyIndex, 'patch stage must precede verified application');
+  assert.ok(verifiedApplyIndex < modelDownloadIndex, 'patch must be verified before model download');
+  assert.ok(verifiedApplyIndex < dockerBuildIndex, 'patch must be verified before Docker build');
+  assert.doesNotMatch(source, /git -C "\$SOURCE_ROOT" apply/);
 });
 
 test('build fails clearly before network access when cc is unavailable', async (t) => {
