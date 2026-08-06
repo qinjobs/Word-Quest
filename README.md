@@ -46,3 +46,11 @@ tools/          设计文档和词库模板生成工具
 - 离线语音评测能力说明与设备降级状态
 - 500 个自有释义核心种子词汇的 Excel 导入模板
 - iPhone / Android 双设备评审和公开 Sites 构建
+
+## 当前开发版本：离线 sherpa-onnx Web 基础链路
+
+- 已接入经过完整性校验的非 pthread sherpa-onnx WASM 运行时：classic Worker、SIMD、16 kHz、单推理线程，不要求 cross-origin isolation。
+- Worker 协议会校验 runtime Blob、会话、16 kHz / 1,600-sample PCM、有限振幅和错误码；异常、超时、取消及 Emscripten abort 均会释放 native 资源。
+- 浏览器采集层仅在用户点击作答后请求麦克风，使用 AudioWorklet 读取声道 0、每约 100 ms 分帧，并在内存中重采样为 16 kHz；音频不写入存储。
+- `WebSherpaOnnxRecognizer` 已具备模型准备、Worker 自测、取消、切后台清理、权限/设备错误映射和资源回收；当前 UI 仍保持 Mock 语音入口，下一步在 Task 8 接入 UI-09 与离线壳。
+- 本版本验证：unit 397/397、ASR 工具 134/134、runtime/WASM 校验、production build 和固定 WAV 的真实 classic Worker 推理均通过。完整 E2E 仅保留既有 report fixture 基线差异（期望 30、实际 28），已在本任务之前的干净提交中复现。
