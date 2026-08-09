@@ -61,5 +61,6 @@ tools/          设计文档和词库模板生成工具
 - 已接入 Capacitor 8.5.0 Android Host：应用 ID 为 `com.qinjobs.wordquest`，Web 资源目录为 `dist/client`，Android WebView 使用 HTTPS 且关闭 cleartext。
 - Android 基线固定为 minSdk 26、compileSdk/targetSdk 36；只声明 `RECORD_AUDIO` 语音权限，不添加存储权限。`npm run android:sync` 已完成 Web 资源同步。
 - 已增加 Capacitor `SherpaOnnx` TypeScript Plugin 契约和识别适配器：会话 ID 由本地随机生成，插件仅接收会话 ID 与固定超时，不会得到单词、标准答案或可接受词义；原生状态、最终结果、错误、取消及释放都会映射到统一 `OfflineSpeechRecognizer` 契约。
-- 原生 Android 运行时优先选用该适配器，浏览器仍使用既有 Web WASM；`review=1` 继续优先使用确定性 Mock。该阶段已通过 runtime integrity、unit 413/413 与 production build。
-- 原生 Gradle/Kotlin 单测等待本机安装 Android command-line tools、platform-tools、Android 36 platform 与 build-tools 36.0.0；下一阶段接入 sherpa-onnx JNI 后再下载并校验 45,068,327-byte 的官方 Android runtime archive。
+- Android 端已启用 Kotlin 2.3.0（兼容当前 Gradle 8.14.3 与 AGP 8.13.0），实现并注册 `SherpaOnnxPlugin`：只有一个活跃会话，取消幂等，麦克风权限仅在 `start()` 申请，暂停与销毁会取消会话并释放后台线程。
+- 原生 Android 运行时优先选用该适配器，浏览器仍使用既有 Web WASM；`review=1` 继续优先使用确定性 Mock。JNI 引擎尚未接入时，`prepare()` 会明确返回 `ENGINE_INIT_FAILED`，不会虚报“离线语音已就绪”。
+- 本版本验证：Android `SessionRegistryTest` 3/3、完整 `testDebugUnitTest`、runtime integrity、Web unit 413/413 与 production build 均通过。下一阶段把已下载的 sherpa-onnx ABI 库、模型和 Kotlin binding 以受校验方式接入；本机 Gradle 发行包与原生二进制保持 Git 忽略。

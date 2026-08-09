@@ -23,6 +23,10 @@ out/
 .gradle/
 build/
 
+# Manually provisioned Gradle distributions; the tracked wrapper declares the version.
+gradle-*/
+gradle-*-all.zip
+
 # Local configuration file (sdk path, etc)
 local.properties
 
