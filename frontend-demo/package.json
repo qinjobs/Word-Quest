@@ -14,6 +14,8 @@
     "test:e2e": "playwright test tests",
     "asr:fetch:model": "node scripts/asr/download.mjs model",
     "asr:fetch:android": "node scripts/asr/download.mjs android",
+    "asr:prepare:android": "node scripts/asr/download.mjs prepare-android",
+    "asr:verify:android": "node scripts/asr/download.mjs verify-android",
     "asr:build:wasm": "bash scripts/asr/build-wasm.sh",
     "asr:build:web-worker": "node scripts/asr/build-web-worker.mjs",
     "asr:verify:wasm": "node scripts/asr/verify-wasm-build.mjs public/asr/1.13.4/streaming-zipformer-zh-14m-int8-2023-02-23/simd",

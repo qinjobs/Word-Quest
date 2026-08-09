@@ -6,15 +6,53 @@ android {
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
         applicationId "com.qinjobs.wordquest"
-        minSdkVersion rootProject.ext.minSdkVersion
+        minSdkVersion 26
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
         versionName "1.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        ndk {
+            abiFilters "arm64-v8a", "armeabi-v7a", "x86_64"
+        }
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+            noCompress 'onnx', 'txt'
+        }
+    }
+    flavorDimensions "abi"
+    productFlavors {
+        arm64v8a {
+            dimension "abi"
+            ndk { abiFilters "arm64-v8a" }
+        }
+        armeabiv7a {
+            dimension "abi"
+            ndk { abiFilters "armeabi-v7a" }
+        }
+        x8664 {
+            dimension "abi"
+            ndk { abiFilters "x86_64" }
+        }
+    }
+    variantFilter { variant ->
+        if (variant.buildType.name == "release" && variant.flavors*.name.contains("x8664")) {
+            setIgnore(true)
+        }
+    }
+    sourceSets {
+        main {
+            jniLibs.srcDirs = []
+        }
+        arm64v8a {
+            jniLibs.srcDirs = ['src/arm64v8a/jniLibs']
+        }
+        armeabiv7a {
+            jniLibs.srcDirs = ['src/armeabiv7a/jniLibs']
+        }
+        x8664 {
+            jniLibs.srcDirs = ['src/x8664/jniLibs']
         }
     }
     buildTypes {
@@ -23,6 +61,15 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
     }
+}
+
+tasks.register('verifyAsrAssets', Exec) {
+    workingDir rootProject.projectDir.parentFile
+    commandLine 'node', 'scripts/asr/download.mjs', 'verify-android'
+}
+
+tasks.named('preBuild').configure {
+    dependsOn tasks.named('verifyAsrAssets')
 }
 
 repositories {
@@ -38,6 +85,7 @@ dependencies {
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
     testImplementation "junit:junit:$junitVersion"
+    androidTestImplementation "androidx.test:core:1.6.1"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
     implementation project(':capacitor-cordova-android-plugins')

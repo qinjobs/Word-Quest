@@ -6,4 +6,4 @@ playwright-report/
 public/asr/
 public/workers/
 android/app/src/main/assets/asr/
-android/app/src/main/jniLibs/
+android/app/src/*/jniLibs/

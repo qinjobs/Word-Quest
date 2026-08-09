@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "runtimeVersion": "1.13.4",
+  "manualExtraction": {
+    "expectedArchive": {
+      "fileName": "sherpa-onnx-v1.13.4-android.tar.bz2",
+      "sizeBytes": 45068327,
+      "sha256": "7983fc3de23f6e64148f2fb05fa94a2efaa8c0516cc1573383dc5c7d4d2a43b0"
+    },
+    "libraries": [
+      {
+        "abi": "arm64-v8a",
+        "name": "libonnxruntime.so",
+        "sizeBytes": 21688920,
+        "sha256": "994848008526a934dfb579ac773b00e5867929234852b061005d45aacaee9533"
+      },
+      {
+        "abi": "arm64-v8a",
+        "name": "libsherpa-onnx-jni.so",
+        "sizeBytes": 4710728,
+        "sha256": "a79ff75fbe1c3813cc239037b458a7828298a90a5b77f5314056508eefdf72bc"
+      },
+      {
+        "abi": "armeabi-v7a",
+        "name": "libonnxruntime.so",
+        "sizeBytes": 15026104,
+        "sha256": "d3699d357f763d31829e4b4bbb4fcb70ee4893f798e5b7f6070fb6ca9543eda9"
+      },
+      {
+        "abi": "armeabi-v7a",
+        "name": "libsherpa-onnx-jni.so",
+        "sizeBytes": 3376604,
+        "sha256": "3b1e0e4397e950d359baadf5b58261e5ca1ded0698958a69d9d7aa4c9b38677e"
+      },
+      {
+        "abi": "x86_64",
+        "name": "libonnxruntime.so",
+        "sizeBytes": 25003152,
+        "sha256": "7144a2015ce495677420b287cef908eb3d379e09913b5e715aa48826b2080f2d"
+      },
+      {
+        "abi": "x86_64",
+        "name": "libsherpa-onnx-jni.so",
+        "sizeBytes": 5133256,
+        "sha256": "b5f30e03defe56d6066bb30bc18de3b87f6890fb36678452e3c5fd3c92c6c0bf"
+      }
+    ]
+  }
+}

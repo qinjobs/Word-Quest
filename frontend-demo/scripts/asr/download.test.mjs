@@ -1012,7 +1012,7 @@ test('CLI rejects unknown selections with non-zero status and explicit usage', a
 
   assert.equal(result.code, 2);
   assert.equal(result.signal, null);
-  assert.match(result.stderr, /Usage:.*<model\|android>/);
+  assert.match(result.stderr, /Usage:.*<model\|android\|prepare-android\|verify-android>/);
   assert.equal(result.stdout, '');
 });
 

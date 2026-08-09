@@ -1,8 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { execFile } from 'node:child_process';
 import { constants as fsConstants } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { loadManifest } from './manifest.mjs';
 
@@ -15,6 +17,11 @@ const CREATE_EXCLUSIVE_NO_FOLLOW = fsConstants.O_RDWR
 const HASH_BUFFER_SIZE = 64 * 1024;
 const MAX_REDIRECTS = 5;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+const SCRIPT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const ANDROID_APP_ROOT = path.join(SCRIPT_ROOT, 'android', 'app');
+const ANDROID_ASSET_ROOT = path.join(ANDROID_APP_ROOT, 'src', 'main', 'assets', 'asr', 'model');
+const ANDROID_RUNTIME_LOCK_PATH = path.join(SCRIPT_ROOT, 'asr', 'android-runtime.lock.json');
+const execFileAsync = promisify(execFile);
 
 export class ArtifactDownloadError extends Error {
   constructor(code, message, cause) {
@@ -765,11 +772,231 @@ export async function downloadArtifact(
   }
 }
 
+export async function verifyArtifactFile(artifact, targetPath, { signal } = {}) {
+  const result = await inspectExistingTarget(artifact, targetPath, signal);
+  if (result.state === 'verified') return { status: 'verified', targetPath };
+  if (result.state === 'missing') {
+    throw integrityError(artifact, `is missing: ${targetPath}`);
+  }
+  throw integrityError(artifact, `failed integrity verification: ${targetPath}`);
+}
+
+function assertAndroidRuntimeLock(lock) {
+  if (!lock || typeof lock !== 'object' || Array.isArray(lock) || lock.schemaVersion !== 1) {
+    throw new TypeError('Android runtime lock must have schemaVersion 1');
+  }
+  if (typeof lock.runtimeVersion !== 'string' || !/^[0-9]+\.[0-9]+\.[0-9]+$/.test(lock.runtimeVersion)) {
+    throw new TypeError('Android runtime lock has an invalid runtimeVersion');
+  }
+  const extraction = lock.manualExtraction;
+  if (!extraction || typeof extraction !== 'object' || Array.isArray(extraction)) {
+    throw new TypeError('Android runtime lock is missing manualExtraction');
+  }
+  const archive = extraction.expectedArchive;
+  if (!archive || typeof archive !== 'object' || !/^[a-zA-Z0-9._-]+$/.test(archive.fileName ?? '')) {
+    throw new TypeError('Android runtime lock has an invalid expectedArchive');
+  }
+  if (!Number.isSafeInteger(archive.sizeBytes) || archive.sizeBytes <= 0 || !/^[0-9a-f]{64}$/.test(archive.sha256 ?? '')) {
+    throw new TypeError('Android runtime lock has an invalid expectedArchive integrity record');
+  }
+  if (!Array.isArray(extraction.libraries) || extraction.libraries.length === 0) {
+    throw new TypeError('Android runtime lock is missing native libraries');
+  }
+  for (const library of extraction.libraries) {
+    if (
+      !library || typeof library !== 'object'
+      || !/^(arm64-v8a|armeabi-v7a|x86_64)$/.test(library.abi ?? '')
+      || !/^lib[a-z0-9-]+\.so$/.test(library.name ?? '')
+      || !Number.isSafeInteger(library.sizeBytes) || library.sizeBytes <= 0
+      || !/^[0-9a-f]{64}$/.test(library.sha256 ?? '')
+    ) {
+      throw new TypeError('Android runtime lock contains an invalid native library record');
+    }
+  }
+  return lock;
+}
+
+async function loadAndroidRuntimeLock() {
+  let parsed;
+  try {
+    parsed = JSON.parse(await fs.readFile(ANDROID_RUNTIME_LOCK_PATH, 'utf8'));
+  } catch (cause) {
+    throw new Error(`Cannot read Android runtime lock: ${ANDROID_RUNTIME_LOCK_PATH}`, { cause });
+  }
+  return assertAndroidRuntimeLock(parsed);
+}
+
+function nativeArtifact(library) {
+  return {
+    kind: 'android-native-library',
+    name: `${library.abi}/${library.name}`,
+    sizeBytes: library.sizeBytes,
+    sha256: library.sha256,
+  };
+}
+
+function nativeLibraryTarget(library) {
+  const flavor = {
+    'arm64-v8a': 'arm64v8a',
+    'armeabi-v7a': 'armeabiv7a',
+    x86_64: 'x8664',
+  }[library.abi];
+  if (!flavor) throw new TypeError(`Unsupported Android ABI: ${library.abi}`);
+  return path.join(ANDROID_APP_ROOT, 'src', flavor, 'jniLibs', library.abi, library.name);
+}
+
+async function assertRegularDestination(targetPath) {
+  try {
+    const stats = await fs.lstat(targetPath);
+    if (stats.isSymbolicLink() || !stats.isFile()) {
+      throw new Error(`Target must be a regular non-symlink file: ${targetPath}`);
+    }
+  } catch (error) {
+    if (error?.code === 'ENOENT') return;
+    throw error;
+  }
+}
+
+async function copyVerifiedArtifact(artifact, sourcePath, targetPath) {
+  await verifyArtifactFile(artifact, sourcePath);
+  await fs.mkdir(path.dirname(targetPath), { recursive: true });
+  await assertRegularDestination(targetPath);
+  await fs.copyFile(sourcePath, targetPath);
+  await verifyArtifactFile(artifact, targetPath);
+}
+
+function modelManifest(manifest) {
+  return JSON.stringify({
+    schemaVersion: 1,
+    runtimeVersion: manifest.runtime.version,
+    modelId: manifest.model.id,
+    sourceRevision: manifest.model.sourceRevision,
+    license: manifest.model.license,
+    sampleRate: manifest.model.sampleRate,
+    files: manifest.model.files.map(({ name, sizeBytes, sha256 }) => ({ name, sizeBytes, sha256 })),
+    selfTest: {
+      name: 'self-test.wav',
+      sizeBytes: manifest.model.selfTest.sizeBytes,
+      sha256: manifest.model.selfTest.sha256,
+      expectedTranscript: manifest.model.selfTest.expectedTranscript,
+    },
+  }, null, 2).concat('\n');
+}
+
+async function prepareModelAssets(manifest, { allowDownload }) {
+  const artifacts = [...manifest.model.files, manifest.model.selfTest];
+  for (const artifact of artifacts) {
+    if (allowDownload) {
+      await downloadArtifact(artifact, artifact.targetPath, { cacheRoot: manifest.cacheRoot });
+    } else {
+      await verifyArtifactFile(artifact, artifact.targetPath);
+    }
+  }
+  for (const artifact of manifest.model.files) {
+    await copyVerifiedArtifact(artifact, artifact.targetPath, path.join(ANDROID_ASSET_ROOT, artifact.name));
+  }
+  const selfTest = { ...manifest.model.selfTest, name: 'self-test.wav' };
+  await copyVerifiedArtifact(selfTest, manifest.model.selfTest.targetPath, path.join(ANDROID_ASSET_ROOT, selfTest.name));
+  await fs.writeFile(path.join(ANDROID_ASSET_ROOT, 'model-manifest.json'), modelManifest(manifest), 'utf8');
+}
+
+async function libraryPathsFromArchive(archivePath, runtimeLock) {
+  const listed = await execFileAsync('tar', ['-tjf', archivePath], { maxBuffer: 4 * 1024 * 1024 });
+  const entries = listed.stdout.split('\n').filter(Boolean);
+  const selection = runtimeLock.manualExtraction.libraries.map((library) => {
+    const suffix = `/${library.abi}/${library.name}`;
+    const matches = entries.filter((entry) => entry.endsWith(suffix));
+    if (matches.length !== 1 || matches[0].includes('..') || path.isAbsolute(matches[0])) {
+      throw new Error(`Android archive does not contain exactly one safe entry for ${library.abi}/${library.name}`);
+    }
+    return { library, entry: matches[0] };
+  });
+  return selection;
+}
+
+async function copyLibrariesFromArchive(archivePath, runtimeLock) {
+  const extractionRoot = await fs.mkdtemp(path.join(path.dirname(archivePath), 'extract-'));
+  try {
+    const selected = await libraryPathsFromArchive(archivePath, runtimeLock);
+    await execFileAsync('tar', [
+      '-xjf', archivePath,
+      '-C', extractionRoot,
+      ...selected.map(({ entry }) => entry),
+    ]);
+    for (const { library, entry } of selected) {
+      await copyVerifiedArtifact(
+        nativeArtifact(library),
+        path.join(extractionRoot, entry),
+        nativeLibraryTarget(library),
+      );
+    }
+  } finally {
+    await fs.rm(extractionRoot, { recursive: true, force: true });
+  }
+}
+
+async function prepareNativeLibraries(manifest, runtimeLock, { allowDownload }) {
+  const manualDirectory = process.env.WORD_QUEST_ANDROID_RUNTIME_DIR;
+  if (manualDirectory) {
+    const resolvedDirectory = path.resolve(manualDirectory);
+    for (const library of runtimeLock.manualExtraction.libraries) {
+      await copyVerifiedArtifact(
+        nativeArtifact(library),
+        path.join(resolvedDirectory, library.abi, library.name),
+        nativeLibraryTarget(library),
+      );
+    }
+    process.stdout.write('verified operator-supplied JNI libraries; original archive checksum was not available for verification\n');
+    return;
+  }
+
+  const archive = manifest.runtime.androidArchive;
+  if (allowDownload) {
+    await downloadArtifact(archive, archive.targetPath, { cacheRoot: manifest.cacheRoot });
+  } else {
+    await verifyArtifactFile(archive, archive.targetPath);
+  }
+  await copyLibrariesFromArchive(archive.targetPath, runtimeLock);
+}
+
+async function prepareAndroidArtifacts({ allowDownload }) {
+  const [manifest, runtimeLock] = await Promise.all([loadManifest(), loadAndroidRuntimeLock()]);
+  if (runtimeLock.runtimeVersion !== manifest.runtime.version) {
+    throw new Error('Android runtime lock version does not match the ASR manifest');
+  }
+  await prepareModelAssets(manifest, { allowDownload });
+  await prepareNativeLibraries(manifest, runtimeLock, { allowDownload });
+  await verifyAndroidArtifacts(manifest, runtimeLock);
+}
+
+async function verifyAndroidArtifacts(manifest, runtimeLock) {
+  for (const artifact of manifest.model.files) {
+    await verifyArtifactFile(artifact, path.join(ANDROID_ASSET_ROOT, artifact.name));
+  }
+  await verifyArtifactFile(
+    { ...manifest.model.selfTest, name: 'self-test.wav' },
+    path.join(ANDROID_ASSET_ROOT, 'self-test.wav'),
+  );
+  const expectedManifest = modelManifest(manifest);
+  const actualManifest = await fs.readFile(path.join(ANDROID_ASSET_ROOT, 'model-manifest.json'), 'utf8');
+  if (actualManifest !== expectedManifest) {
+    throw new ArtifactDownloadError('MODEL_INTEGRITY_FAILED', 'Android model manifest does not match the pinned manifest');
+  }
+  for (const library of runtimeLock.manualExtraction.libraries) {
+    await verifyArtifactFile(
+      nativeArtifact(library),
+      nativeLibraryTarget(library),
+    );
+  }
+}
+
 async function downloadSelection(selection) {
   const manifest = await loadManifest();
-  const artifacts = selection === 'model'
-    ? [...manifest.model.files, manifest.model.selfTest]
-    : [manifest.runtime.androidArchive];
+  if (selection === 'android') {
+    await prepareAndroidArtifacts({ allowDownload: true });
+    return;
+  }
+  const artifacts = [...manifest.model.files, manifest.model.selfTest];
   for (const artifact of artifacts) {
     const result = await downloadArtifact(artifact, artifact.targetPath, {
       cacheRoot: manifest.cacheRoot,
@@ -779,18 +1006,26 @@ async function downloadSelection(selection) {
 }
 
 function usage() {
-  return 'Usage: node scripts/asr/download.mjs <model|android>';
+  return 'Usage: node scripts/asr/download.mjs <model|android|prepare-android|verify-android>';
 }
 
 async function runCli() {
   const [selection, ...extra] = process.argv.slice(2);
-  if (extra.length !== 0 || !['model', 'android'].includes(selection)) {
+  if (extra.length !== 0 || !['model', 'android', 'prepare-android', 'verify-android'].includes(selection)) {
     process.stderr.write(`${usage()}\n`);
     process.exitCode = 2;
     return;
   }
   try {
-    await downloadSelection(selection);
+    if (selection === 'prepare-android') {
+      await prepareAndroidArtifacts({ allowDownload: false });
+    } else if (selection === 'verify-android') {
+      const [manifest, runtimeLock] = await Promise.all([loadManifest(), loadAndroidRuntimeLock()]);
+      await verifyAndroidArtifacts(manifest, runtimeLock);
+      process.stdout.write('verified Android ASR assets and JNI libraries\n');
+    } else {
+      await downloadSelection(selection);
+    }
   } catch (error) {
     process.stderr.write(`${error?.stack ?? error}\n`);
     process.exitCode = 1;

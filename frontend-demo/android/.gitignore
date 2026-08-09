@@ -22,6 +22,7 @@ out/
 # Gradle files
 .gradle/
 build/
+.kotlin/
 
 # Manually provisioned Gradle distributions; the tracked wrapper declares the version.
 gradle-*/

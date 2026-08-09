@@ -28,13 +28,26 @@ class SherpaOnnxPlugin : Plugin() {
     private val sessions = SessionRegistry()
     private val worker: ExecutorService = Executors.newSingleThreadExecutor()
     private val released = AtomicBoolean(false)
+    private val runtimeLock = Any()
+    private var runtime: NativeRuntime? = null
 
     @PluginMethod
     fun prepare(call: PluginCall) {
         execute(call) {
-            // The actual model loader is introduced with AndroidSpeechEngine in Task 11.
-            // Rejecting here prevents the Web UI from claiming that offline speech is ready.
-            call.reject("离线语音引擎尚未完成初始化。", "ENGINE_INIT_FAILED")
+            try {
+                runtime().provider.prepare()
+                call.resolve(
+                    JSObject()
+                        .put("runtimeVersion", "1.13.4")
+                        .put("modelVersion", "2023-02-23"),
+                )
+            } catch (error: Throwable) {
+                call.reject(
+                    "离线语音模型校验或初始化失败。",
+                    codeFor(error),
+                    error as? Exception ?: IllegalStateException("离线语音模型初始化失败", error),
+                )
+            }
         }
     }
 
@@ -80,24 +93,26 @@ class SherpaOnnxPlugin : Plugin() {
             call.reject("无效的语音会话。", "ENGINE_RUNTIME_ERROR")
             return
         }
-        sessions.cancel(sessionId)
+        if (sessions.cancel(sessionId)) runtime?.engine?.cancel(sessionId)
         call.resolve()
     }
 
     @PluginMethod
     fun release(call: PluginCall) {
-        cancelActiveSession("SESSION_CANCELLED")
+        cancelActiveSession()
+        closeRuntime()
         if (released.compareAndSet(false, true)) worker.shutdownNow()
         call.resolve()
     }
 
     override fun handleOnPause() {
-        cancelActiveSession("SESSION_CANCELLED")
+        cancelActiveSession()
         super.handleOnPause()
     }
 
     override fun handleOnDestroy() {
-        cancelActiveSession("SESSION_CANCELLED")
+        cancelActiveSession()
+        closeRuntime()
         if (released.compareAndSet(false, true)) worker.shutdownNow()
         super.handleOnDestroy()
     }
@@ -110,10 +125,20 @@ class SherpaOnnxPlugin : Plugin() {
                 return@execute
             }
 
-            // Task 11 replaces this bridge-only terminal error with AudioRecord + sherpa
-            // inference. Keep the session lifecycle correct even before JNI is linked.
-            sessions.cancel(sessionId)
-            emitError(sessionId, "ENGINE_INIT_FAILED")
+            try {
+                runtime().engine.start(
+                    RecognitionOptions(
+                        sessionId = sessionId,
+                        maxDurationMs = call.getLong("maxDurationMs") ?: 5_000,
+                        noSpeechTimeoutMs = call.getLong("noSpeechTimeoutMs") ?: 3_000,
+                        trailingSilenceMs = call.getLong("trailingSilenceMs") ?: 800,
+                    ),
+                    callbacksFor(sessionId),
+                )
+            } catch (error: Throwable) {
+                sessions.cancel(sessionId)
+                emitError(sessionId, codeFor(error))
+            }
             call.resolve()
         }
     }
@@ -136,9 +161,61 @@ class SherpaOnnxPlugin : Plugin() {
         }
     }
 
-    private fun cancelActiveSession(code: String) {
+    private fun cancelActiveSession() {
         val sessionId = sessions.cancelActive() ?: return
-        emitError(sessionId, code)
+        if (runtime?.engine?.cancel(sessionId) != true) emitError(sessionId, "SESSION_CANCELLED")
+    }
+
+    private fun runtime(): NativeRuntime = synchronized(runtimeLock) {
+        runtime ?: NativeRuntime(getContext().applicationContext).also { runtime = it }
+    }
+
+    private fun closeRuntime() {
+        val toClose = synchronized(runtimeLock) {
+            val current = runtime
+            runtime = null
+            current
+        } ?: return
+        toClose.close()
+    }
+
+    private fun callbacksFor(sessionId: String): SpeechEngineCallbacks = object : SpeechEngineCallbacks {
+        override fun onStatus(status: EngineStatus) {
+            emitState(sessionId, when (status) {
+                EngineStatus.Listening -> "listening"
+                EngineStatus.Transcribing -> "transcribing"
+            })
+        }
+
+        override fun onPartial(text: String) {
+            emitState(sessionId, "transcribing", text)
+        }
+
+        override fun onComplete(outcome: EngineOutcome) {
+            sessions.cancel(sessionId)
+            when (outcome) {
+                is EngineOutcome.Success -> notifyListeners(
+                    "speechFinal",
+                    JSObject().put("sessionId", sessionId).put("kind", "success").put("transcript", outcome.transcript),
+                )
+
+                EngineOutcome.NoSpeech -> notifyListeners(
+                    "speechFinal",
+                    JSObject().put("sessionId", sessionId).put("kind", "no-speech"),
+                )
+            }
+        }
+
+        override fun onError(code: String) {
+            sessions.cancel(sessionId)
+            emitError(sessionId, code)
+        }
+    }
+
+    private fun emitState(sessionId: String, status: String, partial: String? = null) {
+        val event = JSObject().put("sessionId", sessionId).put("status", status)
+        if (!partial.isNullOrBlank()) event.put("partial", partial)
+        notifyListeners("speechState", event)
     }
 
     private fun emitError(sessionId: String, code: String) {
@@ -151,6 +228,25 @@ class SherpaOnnxPlugin : Plugin() {
     private fun validSessionId(call: PluginCall): String? = call
         .getString("sessionId")
         ?.takeIf { SESSION_ID.matches(it) }
+
+    private fun codeFor(error: Throwable): String = when (error) {
+        is ModelIntegrityException -> "MODEL_INTEGRITY_FAILED"
+        is SpeechInputException -> error.code
+        else -> "ENGINE_INIT_FAILED"
+    }
+
+    private class NativeRuntime(context: android.content.Context) : AutoCloseable {
+        val provider = SherpaRecognizerProvider(context)
+        val engine = AndroidSpeechEngine(
+            sourceFactory = { AudioRecordSource(context) },
+            decoderFactory = { provider.createDecoder() },
+        )
+
+        override fun close() {
+            engine.release()
+            provider.close()
+        }
+    }
 
     private companion object {
         const val MICROPHONE_ALIAS = "microphone"

@@ -56,11 +56,25 @@ tools/          设计文档和词库模板生成工具
 - Vite 开发服务器会在启动前构建独立 IIFE classic Worker，避免 classic Worker 直接加载 TypeScript ESM 的兼容性问题；`npm run dev` 和 `npm run build` 都会自动执行该步骤。
 - 本版本验证：runtime 完整性 28 项、unit 405/405、ASR 工具 135/135、Sites/Service Worker 8/8、production build、固定 WAV 的真实 classic Worker 推理、以及生产应用壳离线重载后重新进入 UI-09 的模型缓存恢复均通过。全量 E2E 为 68/69 通过；唯一失败是任务开始前即存在的 report fixture 基线差异（期望正确 30、实际 28），已在干净基线提交复现，未为通过测试篡改业务数据。
 
-## 当前开发版本：Android 离线语音桥接（Task 9–10）
+## 当前开发版本：Android 原生 sherpa-onnx 识别（Task 9–11）
 
 - 已接入 Capacitor 8.5.0 Android Host：应用 ID 为 `com.qinjobs.wordquest`，Web 资源目录为 `dist/client`，Android WebView 使用 HTTPS 且关闭 cleartext。
 - Android 基线固定为 minSdk 26、compileSdk/targetSdk 36；只声明 `RECORD_AUDIO` 语音权限，不添加存储权限。`npm run android:sync` 已完成 Web 资源同步。
 - 已增加 Capacitor `SherpaOnnx` TypeScript Plugin 契约和识别适配器：会话 ID 由本地随机生成，插件仅接收会话 ID 与固定超时，不会得到单词、标准答案或可接受词义；原生状态、最终结果、错误、取消及释放都会映射到统一 `OfflineSpeechRecognizer` 契约。
 - Android 端已启用 Kotlin 2.3.0（兼容当前 Gradle 8.14.3 与 AGP 8.13.0），实现并注册 `SherpaOnnxPlugin`：只有一个活跃会话，取消幂等，麦克风权限仅在 `start()` 申请，暂停与销毁会取消会话并释放后台线程。
-- 原生 Android 运行时优先选用该适配器，浏览器仍使用既有 Web WASM；`review=1` 继续优先使用确定性 Mock。JNI 引擎尚未接入时，`prepare()` 会明确返回 `ENGINE_INIT_FAILED`，不会虚报“离线语音已就绪”。
-- 本版本验证：Android `SessionRegistryTest` 3/3、完整 `testDebugUnitTest`、runtime integrity、Web unit 413/413 与 production build 均通过。下一阶段把已下载的 sherpa-onnx ABI 库、模型和 Kotlin binding 以受校验方式接入；本机 Gradle 发行包与原生二进制保持 Git 忽略。
+- 原生 Android 运行时已经接入：`AudioRecord` 固定为 16 kHz / 单声道 / PCM 16-bit / 1,600 samples（100 ms）分帧；流式解码只发送变化的 partial，3 秒无语音、5 秒上限、取消、异常和资源释放均由单一 `RecognitionSession` 管理。学生的单词、标准答案和可接受释义仍不会进入原生层。
+- `prepare()` 会先验证模型资产 SHA-256、初始化 sherpa-onnx，再返回 ready；初始化失败会清除验证标记并重新验证一次。`start()` 才申请麦克风权限。固定 WAV 的仪器测试不打开麦克风，并断言完整中文转写。
+- Android 打包为 ABI 定向产物：debug 生成 `arm64-v8a`、`armeabi-v7a`、`x86_64`，release 只生成前两个。`.onnx` 和 `tokens.txt` 保持未压缩，构建前 `verifyAsrAssets` 会校验模型、测试 WAV 和 JNI 库。
+- 为避免把大二进制提交 Git，模型和 `.so` 均保持忽略。准备本地包时，先提供已解压的 JNI 根目录，再执行：
+
+```bash
+cd frontend-demo
+export WORD_QUEST_ANDROID_RUNTIME_DIR="/absolute/path/to/jniLibs"
+npm run asr:prepare:android
+npm run asr:verify:android
+cd android
+./gradle-8.14.3/bin/gradle --no-daemon :app:assembleX8664Debug
+```
+
+- 当前人工提供的是已解压库，构建脚本已对六个实际打包的 `.so` 分别做 size + SHA-256 校验；由于没有原始 `sherpa-onnx-v1.13.4-android.tar.bz2`，尚不能对发布归档 SHA-256 做验真。若需要供应链归档级验真，请额外保存该 tarball 并执行 `npm run asr:fetch:android`。
+- 本版本验证：Android 引擎单测 6/6、ASR 工具 135/135、Capacitor 适配器 5/5、运行时完整性 28 项、JNI/模型资源打入 x86_64 debug APK、仪器测试 APK 均已构建。当前无连接的 Android 设备，固定 WAV 的真实 JNI 推理测试尚待在 x86_64 模拟器或 arm64 真机执行。
