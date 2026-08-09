@@ -17,12 +17,17 @@
     "asr:build:wasm": "bash scripts/asr/build-wasm.sh",
     "asr:build:web-worker": "node scripts/asr/build-web-worker.mjs",
     "asr:verify:wasm": "node scripts/asr/verify-wasm-build.mjs public/asr/1.13.4/streaming-zipformer-zh-14m-int8-2023-02-23/simd",
+    "android:sync": "npm run build && npx cap sync android",
+    "android:test": "cd android && ./gradlew testDebugUnitTest",
+    "android:assemble": "npm run asr:prepare:android && npm run android:sync && cd android && ./gradlew assembleDebug",
     "predev": "npm run check:runtime && npm run asr:build:web-worker",
     "dev": "vite",
     "prebuild": "npm run check:runtime && npm run asr:build:web-worker",
     "build": "tsc && vite build && node scripts/prepare-sites-build.mjs"
   },
   "dependencies": {
+    "@capacitor/android": "8.5.0",
+    "@capacitor/core": "8.5.0",
     "@fontsource/roboto": "5.2.10",
     "@radix-ui/react-dialog": "1.1.19",
     "@radix-ui/react-dropdown-menu": "2.1.20",
@@ -33,6 +38,7 @@
     "react-dom": "19.2.7"
   },
   "devDependencies": {
+    "@capacitor/cli": "8.5.0",
     "@playwright/test": "1.61.1",
     "@testing-library/react": "^16.3.2",
     "@testing-library/user-event": "^14.6.1",
