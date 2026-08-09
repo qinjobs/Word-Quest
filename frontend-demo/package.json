@@ -7,7 +7,7 @@
     "check:runtime": "node scripts/check-mobile-runtime.mjs",
     "update:runtime-lock": "node scripts/update-mobile-runtime-lock.mjs",
     "test:runtime": "playwright test",
-    "test:sites": "node --test tests/sites-worker.test.mjs",
+    "test:sites": "node --test tests/sites-worker.test.mjs tests/service-worker.test.mjs",
     "test:asr-tools": "node --test scripts/asr/*.test.mjs",
     "test:unit": "vitest run",
     "test:unit:watch": "vitest",
@@ -15,10 +15,11 @@
     "asr:fetch:model": "node scripts/asr/download.mjs model",
     "asr:fetch:android": "node scripts/asr/download.mjs android",
     "asr:build:wasm": "bash scripts/asr/build-wasm.sh",
+    "asr:build:web-worker": "node scripts/asr/build-web-worker.mjs",
     "asr:verify:wasm": "node scripts/asr/verify-wasm-build.mjs public/asr/1.13.4/streaming-zipformer-zh-14m-int8-2023-02-23/simd",
-    "predev": "npm run check:runtime",
+    "predev": "npm run check:runtime && npm run asr:build:web-worker",
     "dev": "vite",
-    "prebuild": "npm run check:runtime",
+    "prebuild": "npm run check:runtime && npm run asr:build:web-worker",
     "build": "tsc && vite build && node scripts/prepare-sites-build.mjs"
   },
   "dependencies": {

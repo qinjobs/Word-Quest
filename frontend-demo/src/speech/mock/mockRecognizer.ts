@@ -5,7 +5,7 @@ export interface BrowserMockSpeechRecognizerOptions {
   stageDelayMs?: number;
 }
 
-export type BrowserMockSpeechScenario = 'no-speech' | 'unavailable' | null;
+export type BrowserMockSpeechScenario = 'no-speech' | 'unavailable' | 'permission-denied' | null;
 
 export interface BrowserMockSpeechWord {
   definition: string;
@@ -29,6 +29,9 @@ export function resolveBrowserMockSpeechResult({
   }
   if (scenario === 'unavailable') {
     return { kind: 'unavailable', code: 'MODEL_NOT_READY' };
+  }
+  if (scenario === 'permission-denied') {
+    return { kind: 'unavailable', code: 'MIC_PERMISSION_DENIED' };
   }
   return wordIndex % 4 === 1
     ? { kind: 'success', transcript: '完全无关' }

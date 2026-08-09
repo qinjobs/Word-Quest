@@ -4,5 +4,6 @@ test-results/
 playwright-report/
 .asr-cache/
 public/asr/
+public/workers/
 android/app/src/main/assets/asr/
 android/app/src/main/jniLibs/

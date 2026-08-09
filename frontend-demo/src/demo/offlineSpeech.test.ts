@@ -34,6 +34,11 @@ const resolverCases = [
     input: { scenario: 'unavailable', activeWord: { definition: '定义', accepted: ['首选'] }, wordIndex: 0 },
     expected: { kind: 'unavailable', code: 'MODEL_NOT_READY' },
   },
+  {
+    name: 'returns microphone permission denial for the permission scenario',
+    input: { scenario: 'permission-denied', activeWord: { definition: '定义', accepted: ['首选'] }, wordIndex: 0 },
+    expected: { kind: 'unavailable', code: 'MIC_PERMISSION_DENIED' },
+  },
 ] satisfies Array<{
   name: string;
   input: Parameters<typeof resolveBrowserMockSpeechResult>[0];

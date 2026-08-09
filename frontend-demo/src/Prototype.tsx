@@ -77,6 +77,8 @@ import {
 } from './demo/reducer';
 import { playFeedbackTone } from './demo/feedbackAudio';
 import { createBrowserMockSpeechRecognizer } from './demo/offlineSpeech';
+import { createRecognizer } from './speech/createRecognizer';
+import type { AsrErrorCode } from './speech/contract';
 import { resolveBrowserMockSpeechResult } from './speech/mock/mockRecognizer';
 import { useRecognizerLifecycle } from './speech/useRecognizerLifecycle';
 import { SPEECH_CAPABILITY_COPY } from './demo/speechCapabilities';
@@ -629,10 +631,11 @@ function FeedbackCohortCard({
   );
 }
 
-type SpeechStatus = 'ready' | 'listening' | 'transcribing' | 'evaluating' | 'no-speech' | 'unavailable';
-type MockSpeechScenario = 'no-speech' | 'unavailable' | null;
+type SpeechStatus = 'preparing' | 'ready' | 'listening' | 'transcribing' | 'evaluating' | 'no-speech' | 'unavailable';
+type MockSpeechScenario = 'no-speech' | 'unavailable' | 'permission-denied' | null;
 
 const SPEECH_STATUS_COPY: Record<SpeechStatus, string> = {
+  preparing: '正在准备离线语音',
   ready: '离线语音已就绪',
   listening: '正在聆听',
   transcribing: '正在识别',
@@ -645,6 +648,21 @@ const TABLET_RESULT_LABEL: Record<TabletAnswerGrade, string> = {
   correct: '回答正确',
   wrong: '回答错误',
   revealed: '不会',
+};
+
+const speechErrorCopy = (code: AsrErrorCode | null): string => {
+  switch (code) {
+    case 'MIC_PERMISSION_DENIED':
+      return '麦克风权限被拒绝，请允许后重试。';
+    case 'MIC_PERMISSION_BLOCKED':
+      return '麦克风权限已被系统阻止，请在系统设置中开启。';
+    case 'MIC_IN_USE':
+      return '麦克风正在被其他应用占用，请关闭后重试。';
+    case 'PLATFORM_UNSUPPORTED':
+      return '当前浏览器不支持设备侧离线语音，请使用 Android 或 iPad 应用。';
+    default:
+      return '离线语音暂不可用，请稍后重试。';
+  }
 };
 
 function TabletReportScreen({ state, dispatch, reviewDirect, navigate }: {
@@ -739,16 +757,24 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, revi
   const answeringRef = useRef(false);
   const attemptedWordIdRef = useRef<string | null>(null);
   const [speechStatus, setSpeechStatus] = useState<SpeechStatus>('ready');
+  const [speechErrorCode, setSpeechErrorCode] = useState<AsrErrorCode | null>(null);
+  const [prepareProgress, setPrepareProgress] = useState({ downloadedBytes: 0, totalBytes: 0 });
   const [instantFeedback, setInstantFeedback] = useState<'correct' | 'wrong' | null>(null);
   const [pronunciationStatus, setPronunciationStatus] = useState<'idle' | 'playing' | 'done'>('idle');
   const mockSpeechScenario = useMemo<MockSpeechScenario>(() => {
     const value = new URLSearchParams(window.location.search).get('mockSpeech');
-    return value === 'no-speech' || value === 'unavailable' ? value : null;
+    return value === 'no-speech' || value === 'unavailable' || value === 'permission-denied'
+      ? value
+      : null;
   }, []);
   const mockAudioBlocked = useMemo(
     () => new URLSearchParams(window.location.search).get('mockAudio') === 'blocked',
     [],
   );
+  const usesMockRuntime = useMemo(() => {
+    const query = new URLSearchParams(window.location.search);
+    return query.get('review') === '1' || (!import.meta.env.PROD && query.get('asr') === 'mock');
+  }, []);
   const routeWithinChallenge = reviewDirect ? reviewNavigate : navigate;
   const challengeState = state;
   const stateActiveWord = TABLET_GROUP_WORDS.find((word) => word.id === challengeState.activeWordId);
@@ -764,11 +790,14 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, revi
     stateActiveWord?.definition,
     stateActiveWord?.accepted,
   ]);
-  const createRecognizer = useCallback(
-    () => createBrowserMockSpeechRecognizer({ result: mockSpeechResult }),
+  const createMockRecognizer = useCallback(
+    () => createRecognizer({
+      createMockRecognizer: () => createBrowserMockSpeechRecognizer({ result: mockSpeechResult }),
+    }).recognizer,
     [mockSpeechResult],
   );
-  const recognizer = useRecognizerLifecycle(createRecognizer);
+  const createDeviceRecognizer = useCallback(() => createRecognizer().recognizer, []);
+  const recognizer = useRecognizerLifecycle(usesMockRuntime ? createMockRecognizer : createDeviceRecognizer);
   const displayedActiveWordId = instantFeedback && attemptedWordIdRef.current
     ? attemptedWordIdRef.current
     : challengeState.activeWordId;
@@ -798,9 +827,27 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, revi
   useEffect(() => {
     if (uiId !== 'UI-09') return;
     setSpeechStatus('ready');
+    setSpeechErrorCode(null);
+    setPrepareProgress({ downloadedBytes: 0, totalBytes: 0 });
     setInstantFeedback(null);
     attemptedWordIdRef.current = null;
   }, [uiId]);
+
+  useEffect(() => {
+    if (uiId !== 'UI-09' || !recognizer) return;
+    const controller = new AbortController();
+    setSpeechStatus('preparing');
+    void recognizer.prepare(controller.signal, setPrepareProgress).then(() => {
+      if (!controller.signal.aborted) setSpeechStatus('ready');
+    }).catch((error: unknown) => {
+      if (controller.signal.aborted) return;
+      const code = typeof error === 'object' && error !== null && 'code' in error
+        && typeof error.code === 'string' ? error.code as AsrErrorCode : 'MODEL_DOWNLOAD_FAILED';
+      setSpeechErrorCode(code);
+      setSpeechStatus('unavailable');
+    });
+    return () => controller.abort();
+  }, [recognizer, uiId]);
 
   useEffect(() => {
     setPronunciationStatus('idle');
@@ -826,6 +873,7 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, revi
     controllerRef.current = controller;
     attemptedWordIdRef.current = stateActiveWord.id;
     setInstantFeedback(null);
+    setSpeechErrorCode(null);
     setSpeechStatus('listening');
 
     try {
@@ -852,6 +900,7 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, revi
           controllerRef.current = null;
           answeringRef.current = false;
         }
+        setSpeechErrorCode(recognition.code);
         setSpeechStatus('unavailable');
         return;
       }
@@ -879,7 +928,7 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, revi
         answeringRef.current = false;
       }
       if (typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError') return;
-      console.error('Offline speech Mock failed.', error);
+      setSpeechErrorCode('ENGINE_RUNTIME_ERROR');
       setSpeechStatus('unavailable');
     }
   }, [clearPendingWork, dispatch, playLocalCue, recognizer, routeWithinChallenge, stateActiveWord, uiId]);
@@ -944,7 +993,7 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, revi
   }
 
   if (uiId === 'UI-09') {
-    const answerBusy = ['listening', 'transcribing', 'evaluating'].includes(speechStatus) || instantFeedback !== null;
+    const answerBusy = ['preparing', 'listening', 'transcribing', 'evaluating'].includes(speechStatus) || instantFeedback !== null;
     const cardSlots = [
       { position: 'previous', word: wordWindow[0], label: '上一词' },
       { position: 'current', word: wordWindow[1], label: '当前词' },
@@ -961,7 +1010,7 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, revi
         <AppHeader uiId={uiId} title="离线语音作答" inverse onBack={back} />
         {reviewDirect ? <p className="mock-note tablet-mock-disclosure" data-testid="review-fixture-notice"><InfoCircledIcon />评审隔离 Fixture · 不写入业务学习进度</p> : null}
         <div className="tablet-challenge-heading">
-          <div><p className="eyebrow">{GRADE8_UNIT1_GROUP1.unitTitle} · 第1组</p><h1>离线语音模拟</h1></div>
+          <div><p className="eyebrow">{GRADE8_UNIT1_GROUP1.unitTitle} · 第1组</p><h1>{usesMockRuntime ? '离线语音模拟' : '离线语音作答'}</h1></div>
           <strong>{Math.max(1, displayedIndex + 1)} / {TABLET_GROUP_WORDS.length}</strong>
         </div>
         <div className="page-progress" aria-label={`学习进度 ${Math.max(1, displayedIndex + 1)} / ${TABLET_GROUP_WORDS.length}`}><span style={{ width: `${Math.max(1, displayedIndex + 1) / TABLET_GROUP_WORDS.length * 100}%` }} /></div>
@@ -987,10 +1036,22 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, revi
         <div className="tablet-answer-controls">
           <div className={`tablet-speech-status tablet-speech-status--${speechStatus}`} role="status" aria-live="polite" aria-busy={answerBusy}>
             {answerBusy && !instantFeedback ? <UpdateIcon className="spin" /> : <MobileIcon />}
-            <span><small>LOCAL MOCK · 不访问麦克风或网络</small><strong>{SPEECH_STATUS_COPY[speechStatus]}</strong></span>
+            <span>
+              <small data-testid="speech-runtime-label">{usesMockRuntime ? 'LOCAL MOCK · 不访问麦克风或网络' : '设备侧离线语音'}</small>
+              <strong>{SPEECH_STATUS_COPY[speechStatus]}</strong>
+              {!usesMockRuntime ? (
+                <progress
+                  data-testid="speech-prepare-progress"
+                  aria-label="离线语音资源准备进度"
+                  aria-live="polite"
+                  value={prepareProgress.totalBytes > 0 ? prepareProgress.downloadedBytes : undefined}
+                  max={Math.max(prepareProgress.totalBytes, 1)}
+                />
+              ) : null}
+            </span>
           </div>
           {speechStatus === 'no-speech' ? <p className="tablet-answer-alert" role="alert">未听到有效作答，请重试。</p> : null}
-          {speechStatus === 'unavailable' ? <p className="tablet-answer-alert" role="alert">评审数据不可用，请联系老师。</p> : null}
+          {speechStatus === 'unavailable' ? <p className="tablet-answer-alert" role="alert">{usesMockRuntime && speechErrorCode === 'MODEL_NOT_READY' ? '评审数据不可用，请联系老师。' : speechErrorCopy(speechErrorCode)}</p> : null}
           <div className="tablet-answer-actions">
             <button className="primary-button" type="button" disabled={answerBusy || !stateActiveWord} onClick={() => { void beginAnswer(); }}>作答</button>
             <button className="outline-button" type="button" disabled={answerBusy || !stateActiveWord} onClick={revealWord}>不会</button>

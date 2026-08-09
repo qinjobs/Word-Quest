@@ -1828,6 +1828,23 @@ h2 {
   font-size: 15px;
 }
 
+.tablet-speech-status progress {
+  width: min(260px, 46vw);
+  height: 5px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 999px;
+  accent-color: var(--green-500);
+}
+
+.tablet-speech-status progress::-webkit-progress-bar {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.tablet-speech-status progress::-webkit-progress-value {
+  background: var(--green-500);
+}
+
 .tablet-answer-alert {
   color: #ffd0bf;
   font-size: 13px;

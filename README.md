@@ -47,10 +47,11 @@ tools/          设计文档和词库模板生成工具
 - 500 个自有释义核心种子词汇的 Excel 导入模板
 - iPhone / Android 双设备评审和公开 Sites 构建
 
-## 当前开发版本：离线 sherpa-onnx Web 基础链路
+## 当前开发版本：离线 sherpa-onnx Web 接入（Task 8）
 
-- 已接入经过完整性校验的非 pthread sherpa-onnx WASM 运行时：classic Worker、SIMD、16 kHz、单推理线程，不要求 cross-origin isolation。
-- Worker 协议会校验 runtime Blob、会话、16 kHz / 1,600-sample PCM、有限振幅和错误码；异常、超时、取消及 Emscripten abort 均会释放 native 资源。
-- 浏览器采集层仅在用户点击作答后请求麦克风，使用 AudioWorklet 读取声道 0、每约 100 ms 分帧，并在内存中重采样为 16 kHz；音频不写入存储。
-- `WebSherpaOnnxRecognizer` 已具备模型准备、Worker 自测、取消、切后台清理、权限/设备错误映射和资源回收；当前 UI 仍保持 Mock 语音入口，下一步在 Task 8 接入 UI-09 与离线壳。
-- 本版本验证：unit 397/397、ASR 工具 134/134、runtime/WASM 校验、production build 和固定 WAV 的真实 classic Worker 推理均通过。完整 E2E 仅保留既有 report fixture 基线差异（期望 30、实际 28），已在本任务之前的干净提交中复现。
+- UI-09 的正常浏览器路径已接入 `WebSherpaOnnxRecognizer`：进入页面即显示可访问的模型准备进度，准备成功后显示“离线语音已就绪”；点击“作答”才会申请麦克风。采集使用 AudioWorklet 声道 0、约 100 ms 分帧、内存内重采样为 16 kHz；音频不写入存储。
+- `?review=1` 永远使用确定性 `LOCAL MOCK`，不导入 Web WASM、不请求麦克风或网络；`?asr=mock` 只在非生产 QA 环境有效。模型、权限、设备不支持等错误均映射为学生可理解的提示，不会错误推进到 UI-17。
+- 浏览器运行时使用经过完整性校验的非 pthread sherpa-onnx WASM：classic Worker、SIMD、16 kHz、单推理线程，不要求 cross-origin isolation。Worker 协议校验 runtime Blob、会话、1,600-sample PCM、振幅和错误码；取消、切后台、超时和 Emscripten abort 都会释放资源。
+- 新增生产 Service Worker：缓存应用壳与成功的同源静态资源，离线导航回退到应用壳；不缓存 API、失败响应、opaque 第三方响应。ASR 模型仍由独立 model cache 管理。
+- Vite 开发服务器会在启动前构建独立 IIFE classic Worker，避免 classic Worker 直接加载 TypeScript ESM 的兼容性问题；`npm run dev` 和 `npm run build` 都会自动执行该步骤。
+- 本版本验证：runtime 完整性 28 项、unit 405/405、ASR 工具 135/135、Sites/Service Worker 8/8、production build、固定 WAV 的真实 classic Worker 推理、以及生产应用壳离线重载后重新进入 UI-09 的模型缓存恢复均通过。全量 E2E 为 68/69 通过；唯一失败是任务开始前即存在的 report fixture 基线差异（期望正确 30、实际 28），已在干净基线提交复现，未为通过测试篡改业务数据。

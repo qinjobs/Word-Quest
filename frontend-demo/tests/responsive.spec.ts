@@ -118,7 +118,7 @@ async function expectHighContrastFocus(locator: Locator) {
 }
 
 async function enterBusinessChallenge(page: Page) {
-  await page.goto('/');
+  await page.goto('/?asr=mock');
   await page.getByLabel('账号').fill('student01');
   await page.getByLabel('密码').fill('123456');
   await page.getByRole('button', { name: '登录', exact: true }).click();

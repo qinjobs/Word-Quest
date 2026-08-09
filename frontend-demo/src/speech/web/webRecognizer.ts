@@ -127,7 +127,10 @@ const loadDefaultRuntimeManifest = async (baseUrl: URL, signal: AbortSignal): Pr
 };
 
 const defaultWorker = (): WorkerLike => new Worker(
-  new URL('./sherpa.worker.ts', import.meta.url),
+  new URL(
+    `${import.meta.env.BASE_URL}workers/word-quest-sherpa.worker.js`,
+    globalThis.location?.href ?? 'https://word-quest.invalid/',
+  ),
   { type: 'classic' },
 ) as unknown as WorkerLike;
 

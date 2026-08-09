@@ -82,9 +82,11 @@ test.beforeEach(async ({ page }) => {
 });
 
 async function enterTabletChallenge(page: Page, query = '') {
+  const params = new URLSearchParams(query);
+  params.set('asr', 'mock');
   await page.goto('/');
   await page.evaluate(() => localStorage.clear());
-  await page.goto(`/${query}`);
+  await page.goto(`/?${params.toString()}`);
   await expect(page.getByTestId('current-ui-id')).toHaveText('UI-02');
   await page.getByLabel('账号').fill('student01');
   await page.getByLabel('密码').fill('123456');
@@ -117,6 +119,33 @@ function watchExternalRequests(page: Page) {
   });
   return externalRequests;
 }
+
+test('normal UI prepares the device-side offline speech runtime and exposes accessible progress', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await page.getByLabel('账号').fill('student01');
+  await page.getByLabel('密码').fill('123456');
+  await page.getByRole('button', { name: '登录', exact: true }).click();
+  await page.getByRole('button', { name: /八年级上册英语单词/ }).click();
+  await page.getByRole('button', { name: '开始第1组' }).click();
+
+  await expect(page.getByText('设备侧离线语音', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('speech-prepare-progress')).toHaveAttribute('aria-live', 'polite');
+  await expect(page.getByText('离线语音已就绪', { exact: true })).toBeVisible({ timeout: 20_000 });
+});
+
+test('review UI-09 keeps the local Mock label and never touches microphone or network', async ({ page }) => {
+  const externalRequests = watchExternalRequests(page);
+  await page.goto('/?review=1');
+  await openUi(page, 'UI-09');
+
+  await expect(page.getByTestId('speech-runtime-label')).toHaveText('LOCAL MOCK · 不访问麦克风或网络');
+  await page.getByRole('button', { name: '作答', exact: true }).click();
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-17');
+  await expectNoBrowserSpeechAccess(page);
+  expect(externalRequests).toEqual([]);
+});
 
 test('correct speech shows icon feedback then the standard answer', async ({ page }) => {
   const externalRequests = watchExternalRequests(page);
@@ -194,6 +223,18 @@ test('unavailable speech presents student-safe fixture copy without dispatch', a
   expect(learningState.activeWordId).toBe('g8s1-0001');
   expect(consoleErrors).toEqual([]);
   expect(pageErrors).toEqual([]);
+});
+
+test('microphone permission denial stays on UI-09 without recording an answer', async ({ page }) => {
+  await enterTabletChallenge(page, '?mockSpeech=permission-denied');
+
+  await page.getByRole('button', { name: '作答', exact: true }).click();
+
+  await expect(page.getByRole('alert')).toHaveText('麦克风权限被拒绝，请允许后重试。');
+  await expect(page.getByTestId('current-ui-id')).toHaveText('UI-09');
+  const learningState = await page.evaluate(() => JSON.parse(localStorage.getItem('word-quest-demo-state-v2') ?? '{}'));
+  expect(Object.keys(learningState.results ?? {})).toHaveLength(0);
+  expect(learningState.activeWordId).toBe('g8s1-0001');
 });
 
 test('blocked feedback audio keeps visual feedback and navigation', async ({ page }) => {

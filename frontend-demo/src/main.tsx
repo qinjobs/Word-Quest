@@ -2,8 +2,11 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import "@fontsource/roboto/latin-500.css";
 import App from "./App";
+import { registerAppShell } from "./serviceWorkerRegistration";
 import "./styles.css";
 import "./prototype.css";
+
+void registerAppShell();
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
