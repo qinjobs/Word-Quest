@@ -67,6 +67,25 @@ describe('createRecognizer', () => {
     expect(dependencies.loadWebRecognizer.mock.results[0]?.value).resolves.toBeDefined();
   });
 
+  it('selects the native Android adapter before the Web adapter', async () => {
+    const nativeRecognizer = createFakeRecognizer();
+    const loadNativeRecognizer = vi.fn(async () => nativeRecognizer);
+    const dependencies = createDependencies({
+      platform: {
+        supportsNativeAndroid: () => true,
+        supportsWebOfflineAsr: () => true,
+      },
+      loadNativeRecognizer,
+    });
+
+    const runtime = createRecognizer(dependencies);
+    await runtime.recognizer.prepare(new AbortController().signal);
+
+    expect(runtime.kind).toBe('android');
+    expect(loadNativeRecognizer).toHaveBeenCalledOnce();
+    expect(dependencies.loadWebRecognizer).not.toHaveBeenCalled();
+  });
+
   it('returns a stable unsupported recognizer when browser prerequisites are absent', async () => {
     const dependencies = createDependencies({
       platform: { supportsWebOfflineAsr: () => false },

@@ -1,4 +1,5 @@
 import { createBrowserMockSpeechRecognizer } from './mock/mockRecognizer';
+import { Capacitor } from '@capacitor/core';
 import {
   AsrError,
   type OfflineSpeechRecognizer,
@@ -8,11 +9,12 @@ import {
 } from './contract';
 
 export interface PlatformDetector {
+  supportsNativeAndroid?(): boolean;
   supportsWebOfflineAsr(): boolean;
 }
 
 export interface RecognizerRuntime {
-  readonly kind: 'mock' | 'web' | 'unsupported';
+  readonly kind: 'mock' | 'android' | 'web' | 'unsupported';
   readonly recognizer: OfflineSpeechRecognizer;
 }
 
@@ -21,6 +23,7 @@ export interface CreateRecognizerDependencies {
   readonly isProduction?: boolean;
   readonly platform?: PlatformDetector;
   readonly createMockRecognizer?: () => OfflineSpeechRecognizer;
+  readonly loadNativeRecognizer?: () => Promise<OfflineSpeechRecognizer>;
   readonly loadWebRecognizer?: () => Promise<OfflineSpeechRecognizer>;
 }
 
@@ -85,6 +88,9 @@ class LazyWebRecognizer implements OfflineSpeechRecognizer {
 }
 
 const defaultPlatformDetector: PlatformDetector = {
+  supportsNativeAndroid: () => (
+    Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android'
+  ),
   supportsWebOfflineAsr: () => (
     typeof window !== 'undefined'
     && typeof Worker !== 'undefined'
@@ -109,6 +115,11 @@ const defaultWebRecognizer = async (): Promise<OfflineSpeechRecognizer> => {
   return new WebSherpaOnnxRecognizer();
 };
 
+const defaultNativeRecognizer = async (): Promise<OfflineSpeechRecognizer> => {
+  const { CapacitorSherpaOnnxRecognizer } = await import('./android/capacitorRecognizer');
+  return new CapacitorSherpaOnnxRecognizer();
+};
+
 export function createRecognizer(dependencies: CreateRecognizerDependencies = {}): RecognizerRuntime {
   const query = dependencies.query ?? defaultQuery();
   const isProduction = dependencies.isProduction ?? import.meta.env.PROD;
@@ -119,6 +130,10 @@ export function createRecognizer(dependencies: CreateRecognizerDependencies = {}
   }
 
   const platform = dependencies.platform ?? defaultPlatformDetector;
+  if (platform.supportsNativeAndroid?.()) {
+    const loadNativeRecognizer = dependencies.loadNativeRecognizer ?? defaultNativeRecognizer;
+    return { kind: 'android', recognizer: new LazyWebRecognizer(loadNativeRecognizer) };
+  }
   if (!platform.supportsWebOfflineAsr()) {
     return { kind: 'unsupported', recognizer: new UnsupportedRecognizer() };
   }

@@ -56,8 +56,10 @@ tools/          设计文档和词库模板生成工具
 - Vite 开发服务器会在启动前构建独立 IIFE classic Worker，避免 classic Worker 直接加载 TypeScript ESM 的兼容性问题；`npm run dev` 和 `npm run build` 都会自动执行该步骤。
 - 本版本验证：runtime 完整性 28 项、unit 405/405、ASR 工具 135/135、Sites/Service Worker 8/8、production build、固定 WAV 的真实 classic Worker 推理、以及生产应用壳离线重载后重新进入 UI-09 的模型缓存恢复均通过。全量 E2E 为 68/69 通过；唯一失败是任务开始前即存在的 report fixture 基线差异（期望正确 30、实际 28），已在干净基线提交复现，未为通过测试篡改业务数据。
 
-## 下一版本构建状态：Android Host（Task 9）
+## 当前开发版本：Android 离线语音桥接（Task 9–10）
 
 - 已接入 Capacitor 8.5.0 Android Host：应用 ID 为 `com.qinjobs.wordquest`，Web 资源目录为 `dist/client`，Android WebView 使用 HTTPS 且关闭 cleartext。
 - Android 基线固定为 minSdk 26、compileSdk/targetSdk 36；只声明 `RECORD_AUDIO` 语音权限，不添加存储权限。`npm run android:sync` 已完成 Web 资源同步。
+- 已增加 Capacitor `SherpaOnnx` TypeScript Plugin 契约和识别适配器：会话 ID 由本地随机生成，插件仅接收会话 ID 与固定超时，不会得到单词、标准答案或可接受词义；原生状态、最终结果、错误、取消及释放都会映射到统一 `OfflineSpeechRecognizer` 契约。
+- 原生 Android 运行时优先选用该适配器，浏览器仍使用既有 Web WASM；`review=1` 继续优先使用确定性 Mock。该阶段已通过 runtime integrity、unit 413/413 与 production build。
 - 原生 Gradle/Kotlin 单测等待本机安装 Android command-line tools、platform-tools、Android 36 platform 与 build-tools 36.0.0；下一阶段接入 sherpa-onnx JNI 后再下载并校验 45,068,327-byte 的官方 Android runtime archive。
