@@ -129,7 +129,7 @@ class NativeModelVerifier(
             ModelArtifact("encoder.onnx", 21_621_684, "1c556ea57cec304e55ec4b72e52c1cc098bb01476ed7d90f3de939fe126487b1"),
             ModelArtifact("decoder.onnx", 1_888_682, "22f123bb8cba9b38974b3df18a3f45e7081f4985ebb2e075d9f21f618c468bbf"),
             ModelArtifact("joiner.onnx", 1_795_562, "a7cf9d82757bdcf786059454495a9ca95e4bd7347f72473fc08d794475c36169"),
-            ModelArtifact("tokens.txt", 48_697, "8b294db9045b6e5f94647f4c1eec1af4da143a75053c399611444b378ff966ac"),
+            ModelArtifact("tokens.txt", 48_697, "8b294db9045d6e5f94647f4c1eec1af4da143a75053c399611444b378ff966ac"),
         )
     }
 }

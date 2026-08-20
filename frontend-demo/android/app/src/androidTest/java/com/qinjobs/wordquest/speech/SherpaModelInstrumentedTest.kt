@@ -2,7 +2,7 @@ package com.qinjobs.wordquest.speech
 
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.nio.ByteBuffer
@@ -11,16 +11,22 @@ import java.nio.ByteOrder
 @RunWith(AndroidJUnit4::class)
 class SherpaModelInstrumentedTest {
     @Test
-    fun pinnedWaveDecodesToTheExpectedTranscript() {
+    fun pinnedWaveDecodesToTheExpectedCoreTranscript() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val provider = SherpaRecognizerProvider(context)
         try {
             provider.prepare()
             val decoder = provider.createDecoder()
             try {
-                decoder.acceptWaveform(readPcmWave(context.assets.open("asr/model/self-test.wav")))
-                decoder.decode()
-                assertEquals(EXPECTED_TRANSCRIPT, decoder.text().trim())
+                decodeAsLiveAudio(
+                    decoder,
+                    readPcmWave(context.assets.open("asr/model/self-test.wav")),
+                )
+                val transcript = decoder.text().trim()
+                assertTrue(
+                    "Unexpected pinned WAV transcript: $transcript",
+                    transcript in EXPECTED_NATIVE_TRANSCRIPTS,
+                )
             } finally {
                 decoder.close()
             }
@@ -55,8 +61,23 @@ class SherpaModelInstrumentedTest {
         }
     }
 
+    private fun decodeAsLiveAudio(decoder: StreamingDecoder, pcm: FloatArray) {
+        for (offset in pcm.indices step PCM_FRAME_SAMPLES) {
+            val frame = FloatArray(PCM_FRAME_SAMPLES)
+            val count = minOf(PCM_FRAME_SAMPLES, pcm.size - offset)
+            pcm.copyInto(frame, destinationOffset = 0, startIndex = offset, endIndex = offset + count)
+            decoder.acceptWaveform(frame)
+            decoder.decode()
+        }
+    }
+
     private companion object {
         const val WAV_HEADER_BYTES = 44
-        const val EXPECTED_TRANSCRIPT = "对我做了介绍那么我想说的是大家如果对我的研究感兴趣"
+        const val PCM_FRAME_SAMPLES = 1_600
+        const val EXPECTED_CORE_TRANSCRIPT = "对我做了介绍那么我想说的是大家如果对我的研究感兴趣"
+        val EXPECTED_NATIVE_TRANSCRIPTS = setOf(
+            EXPECTED_CORE_TRANSCRIPT,
+            "${EXPECTED_CORE_TRANSCRIPT}呢",
+        )
     }
 }

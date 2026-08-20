@@ -92,7 +92,7 @@ tools/          设计文档和词库模板生成工具
 - 已增加 Capacitor `SherpaOnnx` TypeScript Plugin 契约和识别适配器：会话 ID 由本地随机生成，插件仅接收会话 ID 与固定超时，不会得到单词、标准答案或可接受词义；原生状态、最终结果、错误、取消及释放都会映射到统一 `OfflineSpeechRecognizer` 契约。
 - Android 端已启用 Kotlin 2.3.0（兼容当前 Gradle 8.14.3 与 AGP 8.13.0），实现并注册 `SherpaOnnxPlugin`：只有一个活跃会话，取消幂等，麦克风权限仅在 `start()` 申请，暂停与销毁会取消会话并释放后台线程。
 - 原生 Android 运行时已经接入：`AudioRecord` 固定为 16 kHz / 单声道 / PCM 16-bit / 1,600 samples（100 ms）分帧；流式解码只发送变化的 partial，3 秒无语音、5 秒上限、取消、异常和资源释放均由单一 `RecognitionSession` 管理。学生的单词、标准答案和可接受释义仍不会进入原生层。
-- `prepare()` 会先验证模型资产 SHA-256、初始化 sherpa-onnx，再返回 ready；初始化失败会清除验证标记并重新验证一次。`start()` 才申请麦克风权限。固定 WAV 的仪器测试不打开麦克风，并断言完整中文转写。
+- `prepare()` 会先验证模型资产 SHA-256、初始化 sherpa-onnx，再返回 ready；初始化失败会清除验证标记并重新验证一次。`start()` 才申请麦克风权限。固定 WAV 的仪器测试不打开麦克风，并以与 `AudioRecord` 一致的 1,600-sample 分帧方式验证核心中文转写；原生 ARM 运行时允许末尾语气词“呢”的等价差异。
 - Android 打包为 ABI 定向产物：debug 生成 `arm64-v8a`、`armeabi-v7a`、`x86_64`，release 只生成前两个。`.onnx` 和 `tokens.txt` 保持未压缩，构建前 `verifyAsrAssets` 会校验模型、测试 WAV 和 JNI 库。
 - 为避免把大二进制提交 Git，模型和 `.so` 均保持忽略。准备本地包时，先提供已解压的 JNI 根目录，再执行：
 
@@ -106,4 +106,6 @@ cd android
 ```
 
 - 当前人工提供的是已解压库，构建脚本已对六个实际打包的 `.so` 分别做 size + SHA-256 校验；由于没有原始 `sherpa-onnx-v1.13.4-android.tar.bz2`，尚不能对发布归档 SHA-256 做验真。若需要供应链归档级验真，请额外保存该 tarball 并执行 `npm run asr:fetch:android`。
-- 本版本验证：Android 引擎单测 6/6、ASR 工具 135/135、Capacitor 适配器 5/5、运行时完整性 28 项、JNI/模型资源打入 x86_64 debug APK、仪器测试 APK 均已构建。当前无连接的 Android 设备，固定 WAV 的真实 JNI 推理测试尚待在 x86_64 模拟器或 arm64 真机执行。
+- 2026-08-10 真机调试：在 HUAWEI MATE XS2（HarmonyOS 4.2.0、Android 12、arm64-v8a）上，固定 WAV 的真实 JNI 仪器测试 `pinnedWaveDecodesToTheExpectedCoreTranscript` 通过（0.727 s）；模型校验中 `tokens.txt` 的硬编码 SHA-256 已修正为实际打包值，避免 `MODEL_INTEGRITY_FAILED`。
+- 真机同时发现并修复 APK 静态资源陈旧问题：Android 原生代码或前端识别路由变更后必须执行 `npm run android:sync` 再构建 APK。旧包会在已经注册 `SherpaOnnx` 插件的情况下错误加载 Web WASM，并在该设备上因内存不足降级为“离线语音暂不可用”；同步后的新包已在 UI-09 调用原生 `SherpaOnnx.prepare`，返回 runtime `1.13.4`、model `2023-02-23`，不再加载 WASM。
+- 真机已完成麦克风授权、`AudioRecord` 16 kHz 采集、native `speechState` / `speechFinal` 回调和无语音超时的端到端验证。仍待补充一次学生实际说出词义（例如当前词 `dinosaur` 说“恐龙”）的现场验收，用于确认真实转写内容、对错反馈和 UI-17 自动跳转。
