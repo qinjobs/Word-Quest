@@ -116,4 +116,5 @@ cd android
 - 仅当原生识别成功并获得有效音频时，UI-17 显示“回放我的作答（N.N 秒）”。每次点击都会从头回放，使用 Android `AudioTrack`；浏览器 WebAssembly、浏览器 Mock 与无语音/失败结果不会显示该按钮。
 - 本题的 PCM 会在开始下一题、UI-17 返回、返回词库、取消、无语音、识别失败、暂停、销毁和显式清理时覆写并释放；不会跨题或跨应用会话保存。
 - 原 UI-17 的“播放发音”已准确改名为“播放反馈提示音”，它仍是本地 Mock 提示音，不是标准单词发音，也不是学生录音。
-- 本版本验证：新增 Android PCM 缓冲单测；前端 unit 439/439、TypeScript production build、Capacitor 同步、Android `arm64-v8a` Debug APK 与模型/JNI 完整性校验均通过。最终设备听感验收：在 UI-09 实际说出中文释义并进入 UI-17，点击“回放我的作答”确认能听到刚才的声音，仍需人工确认。
+- 本版本验证：新增 Android PCM 缓冲单测；前端 unit 439/439、TypeScript production build、Capacitor 同步、Android `arm64-v8a` Debug APK 与模型/JNI 完整性校验均通过。2026-08-21 已在 HUAWEI MatePad Pro 完成真实人声验收：UI-09 作答成功后进入 UI-17，点击“回放我的作答”可听到刚才的声音。
+- MatePad 的 `AudioTrack.MODE_STATIC` 无法初始化，最终采用 `MODE_STREAM` 与系统最小输出缓冲分段写入 PCM；兼容修复不改变内存留存、清除和不上行边界。

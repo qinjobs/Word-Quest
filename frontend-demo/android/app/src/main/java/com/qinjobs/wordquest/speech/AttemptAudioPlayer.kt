@@ -19,6 +19,14 @@ class AttemptAudioPlayer(
         require(snapshot.samples.isNotEmpty()) { "Cannot play an empty answer attempt" }
         synchronized(lock) {
             releaseLocked()
+            val minimumBufferBytes = AudioTrack.getMinBufferSize(
+                sampleRateHz,
+                CHANNEL_CONFIG,
+                AUDIO_FORMAT,
+            )
+            if (minimumBufferBytes <= 0) {
+                throw SpeechInputException("ENGINE_RUNTIME_ERROR", "AudioTrack does not support answer audio playback")
+            }
             val newTrack = AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder()
@@ -29,24 +37,23 @@ class AttemptAudioPlayer(
                 .setAudioFormat(
                     AudioFormat.Builder()
                         .setSampleRate(sampleRateHz)
-                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setChannelMask(CHANNEL_CONFIG)
+                        .setEncoding(AUDIO_FORMAT)
                         .build(),
                 )
-                .setBufferSizeInBytes(snapshot.samples.size * Short.SIZE_BYTES)
-                .setTransferMode(AudioTrack.MODE_STATIC)
+                .setBufferSizeInBytes(minimumBufferBytes)
+                .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
             if (newTrack.state != AudioTrack.STATE_INITIALIZED) {
                 newTrack.release()
                 throw SpeechInputException("ENGINE_RUNTIME_ERROR", "AudioTrack could not be initialized")
             }
-            val written = newTrack.write(snapshot.samples, 0, snapshot.samples.size, AudioTrack.WRITE_BLOCKING)
-            if (written != snapshot.samples.size) {
-                newTrack.release()
-                throw SpeechInputException("ENGINE_RUNTIME_ERROR", "AudioTrack could not buffer answer audio")
-            }
-            newTrack.play()
             track = newTrack
+            newTrack.play()
+            Thread({ drainSamples(newTrack, snapshot.samples) }, "WordQuestAnswerPlayback").apply {
+                isDaemon = true
+                start()
+            }
         }
     }
 
@@ -64,5 +71,32 @@ class AttemptAudioPlayer(
             // A failed or completed track can be released directly.
         }
         current.release()
+    }
+
+    private fun drainSamples(playbackTrack: AudioTrack, samples: ShortArray) {
+        try {
+            var offset = 0
+            while (offset < samples.size && isCurrent(playbackTrack)) {
+                val written = playbackTrack.write(
+                    samples,
+                    offset,
+                    samples.size - offset,
+                    AudioTrack.WRITE_BLOCKING,
+                )
+                if (written <= 0) return
+                offset += written
+            }
+        } catch (_: IllegalStateException) {
+            // A newer replay or task cleanup released this stream.
+        } finally {
+            samples.fill(0)
+        }
+    }
+
+    private fun isCurrent(candidate: AudioTrack): Boolean = synchronized(lock) { track === candidate }
+
+    private companion object {
+        const val CHANNEL_CONFIG = AudioFormat.CHANNEL_OUT_MONO
+        const val AUDIO_FORMAT = AudioFormat.ENCODING_PCM_16BIT
     }
 }
