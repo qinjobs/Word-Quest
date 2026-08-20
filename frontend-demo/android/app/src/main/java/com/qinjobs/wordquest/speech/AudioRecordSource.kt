@@ -10,6 +10,7 @@ import androidx.core.content.ContextCompat
 
 class AudioRecordSource(
     private val context: Context,
+    private val onPcmFrame: (ShortArray) -> Unit = {},
 ) : PcmSource {
     private var audioRecord: AudioRecord? = null
     private var closed = false
@@ -85,6 +86,7 @@ class AudioRecordSource(
                 )
             }
         }
+        onPcmFrame(pcm.copyOf())
         return FloatArray(FRAME_SAMPLES) { index -> pcm[index] / PCM_NORMALIZER }
     }
 

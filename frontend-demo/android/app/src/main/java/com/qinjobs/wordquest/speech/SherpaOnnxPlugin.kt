@@ -93,8 +93,37 @@ class SherpaOnnxPlugin : Plugin() {
             call.reject("无效的语音会话。", "ENGINE_RUNTIME_ERROR")
             return
         }
+        runtime?.answerAudioStore?.clear(sessionId)
         if (sessions.cancel(sessionId)) runtime?.engine?.cancel(sessionId)
         call.resolve()
+    }
+
+    @PluginMethod
+    fun playLastAttempt(call: PluginCall) {
+        execute(call) {
+            try {
+                val currentRuntime = runtime()
+                val snapshot = currentRuntime.answerAudioStore.latestSnapshot()
+                    ?: throw SpeechInputException("ENGINE_RUNTIME_ERROR", "No answer audio is available")
+                currentRuntime.answerAudioPlayer.play(snapshot)
+                call.resolve(JSObject().put("durationMs", snapshot.durationMs))
+            } catch (error: Throwable) {
+                call.reject(
+                    "本题作答录音不可回放。",
+                    codeFor(error),
+                    error as? Exception ?: IllegalStateException("本题作答录音不可回放", error),
+                )
+            }
+        }
+    }
+
+    @PluginMethod
+    fun clearLastAttempt(call: PluginCall) {
+        execute(call) {
+            runtime?.answerAudioPlayer?.close()
+            runtime?.answerAudioStore?.clearAll()
+            call.resolve()
+        }
     }
 
     @PluginMethod
@@ -125,11 +154,15 @@ class SherpaOnnxPlugin : Plugin() {
                 return@execute
             }
 
+            val currentRuntime = runtime()
+            val maxDurationMs = call.getLong("maxDurationMs") ?: 5_000
+            currentRuntime.answerAudioPlayer.close()
+            currentRuntime.answerAudioStore.begin(sessionId, maxDurationMs)
             try {
-                runtime().engine.start(
+                currentRuntime.engine.start(
                     RecognitionOptions(
                         sessionId = sessionId,
-                        maxDurationMs = call.getLong("maxDurationMs") ?: 5_000,
+                        maxDurationMs = maxDurationMs,
                         noSpeechTimeoutMs = call.getLong("noSpeechTimeoutMs") ?: 3_000,
                         trailingSilenceMs = call.getLong("trailingSilenceMs") ?: 800,
                     ),
@@ -137,6 +170,7 @@ class SherpaOnnxPlugin : Plugin() {
                 )
             } catch (error: Throwable) {
                 sessions.cancel(sessionId)
+                currentRuntime.answerAudioStore.clear(sessionId)
                 emitError(sessionId, codeFor(error))
             }
             call.resolve()
@@ -163,6 +197,7 @@ class SherpaOnnxPlugin : Plugin() {
 
     private fun cancelActiveSession() {
         val sessionId = sessions.cancelActive() ?: return
+        runtime?.answerAudioStore?.clear(sessionId)
         if (runtime?.engine?.cancel(sessionId) != true) emitError(sessionId, "SESSION_CANCELLED")
     }
 
@@ -194,20 +229,30 @@ class SherpaOnnxPlugin : Plugin() {
         override fun onComplete(outcome: EngineOutcome) {
             sessions.cancel(sessionId)
             when (outcome) {
-                is EngineOutcome.Success -> notifyListeners(
-                    "speechFinal",
-                    JSObject().put("sessionId", sessionId).put("kind", "success").put("transcript", outcome.transcript),
-                )
+                is EngineOutcome.Success -> {
+                    val event = JSObject()
+                        .put("sessionId", sessionId)
+                        .put("kind", "success")
+                        .put("transcript", outcome.transcript)
+                    runtime?.answerAudioStore?.snapshot(sessionId)?.let { snapshot ->
+                        event.put("replayDurationMs", snapshot.durationMs)
+                    }
+                    notifyListeners("speechFinal", event)
+                }
 
-                EngineOutcome.NoSpeech -> notifyListeners(
-                    "speechFinal",
-                    JSObject().put("sessionId", sessionId).put("kind", "no-speech"),
-                )
+                EngineOutcome.NoSpeech -> {
+                    runtime?.answerAudioStore?.clear(sessionId)
+                    notifyListeners(
+                        "speechFinal",
+                        JSObject().put("sessionId", sessionId).put("kind", "no-speech"),
+                    )
+                }
             }
         }
 
         override fun onError(code: String) {
             sessions.cancel(sessionId)
+            runtime?.answerAudioStore?.clear(sessionId)
             emitError(sessionId, code)
         }
     }
@@ -237,12 +282,16 @@ class SherpaOnnxPlugin : Plugin() {
 
     private class NativeRuntime(context: android.content.Context) : AutoCloseable {
         val provider = SherpaRecognizerProvider(context)
+        val answerAudioStore = AttemptAudioStore(sampleRateHz = SAMPLE_RATE_HZ)
+        val answerAudioPlayer = AttemptAudioPlayer(sampleRateHz = SAMPLE_RATE_HZ)
         val engine = AndroidSpeechEngine(
-            sourceFactory = { AudioRecordSource(context) },
+            sourceFactory = { AudioRecordSource(context, answerAudioStore::appendActive) },
             decoderFactory = { provider.createDecoder() },
         )
 
         override fun close() {
+            answerAudioPlayer.close()
+            answerAudioStore.clearAll()
             engine.release()
             provider.close()
         }
@@ -250,6 +299,7 @@ class SherpaOnnxPlugin : Plugin() {
 
     private companion object {
         const val MICROPHONE_ALIAS = "microphone"
+        const val SAMPLE_RATE_HZ = 16_000
         val SESSION_ID = Regex("^[A-Za-z0-9-]{1,128}$")
     }
 }
