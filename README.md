@@ -118,3 +118,11 @@ cd android
 - 原 UI-17 的“播放发音”已准确改名为“播放反馈提示音”，它仍是本地 Mock 提示音，不是标准单词发音，也不是学生录音。
 - 本版本验证：新增 Android PCM 缓冲单测；前端 unit 439/439、TypeScript production build、Capacitor 同步、Android `arm64-v8a` Debug APK 与模型/JNI 完整性校验均通过。2026-08-21 已在 HUAWEI MatePad Pro 完成真实人声验收：UI-09 作答成功后进入 UI-17，点击“回放我的作答”可听到刚才的声音。
 - MatePad 的 `AudioTrack.MODE_STATIC` 无法初始化，最终采用 `MODE_STREAM` 与系统最小输出缓冲分段写入 PCM；兼容修复不改变内存留存、清除和不上行边界。
+
+## 当前开发版本：离线英文单词发音（Task 13）
+
+- UI-17 已将“播放反馈提示音”替换为“单词发音”：仅把当前单词的英文 `lemma` 传入 Android 原生 `OfflineWordTts`，播放完成后显示“单词发音已完成”。UI-09 的答对/答错提示音仍保留，学生“回放我的作答”仍走独立 PCM 回放链路。
+- Android 使用系统 `TextToSpeech`，但只接受本机已安装的、`en-US`、且 `isNetworkConnectionRequired=false` 的语音。不会改用 `en-GB` 等其他口音，不下载语音包，不调用在线 TTS API、浏览器 `SpeechSynthesis` 或任何网络回退。
+- 设备没有符合条件的语音时，原生层返回 `VOICE_NOT_INSTALLED`，UI 显示“当前设备未安装离线英语语音包”；Web/iPad 原生实现完成前会显示“此设备暂不支持离线单词发音”，不伪装为离线可用。
+- 连续点击“单词发音”会停止上一段并从头播放当前单词；离开 UI-17、应用暂停或释放插件时停止播放。不会保存 TTS 音频、词文本历史或播放记录，也不新增权限。
+- Android 测试前请在系统设置确认已下载英文（美国）离线语音包；随后断开 Wi-Fi 与移动数据，在 UI-17 点击“单词发音”验证。验收时还应点击“回放我的作答”，确认学生 PCM 回放保持可用。
