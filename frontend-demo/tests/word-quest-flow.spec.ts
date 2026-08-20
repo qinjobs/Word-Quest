@@ -92,7 +92,7 @@ test('student01 logs in, selects the grade 8 library, previews 30 words, and sta
 });
 
 test('student01 loads an imported high-school library and answers from its isolated first group', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/?asr=mock');
   await page.getByLabel('账号').fill('student01');
   await page.getByLabel('密码').fill('123456');
   await page.getByLabel('密码').press('Enter');

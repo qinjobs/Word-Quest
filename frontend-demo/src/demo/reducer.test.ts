@@ -532,6 +532,7 @@ describe('thirty-word tablet learning state', () => {
     expect(Object.keys(complete.results)).toHaveLength(30);
     expect(Object.values(complete.wordStates)).not.toContain('partial');
     expect(Object.values(complete.results).map((result) => result.grade)).not.toContain('partial');
+    expect(Object.entries(complete.results).filter(([, result]) => result.grade !== 'correct')).toEqual([]);
 
     const afterCompletion = demoReducer(complete, {
       type: 'ANSWER_WORD',

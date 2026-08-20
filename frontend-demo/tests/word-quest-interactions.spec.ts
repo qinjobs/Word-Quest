@@ -129,7 +129,7 @@ test('normal UI prepares the device-side offline speech runtime and exposes acce
   await page.getByLabel('密码').fill('123456');
   await page.getByRole('button', { name: '登录', exact: true }).click();
   await page.getByRole('button', { name: /八年级上册英语单词/ }).click();
-  await page.getByRole('button', { name: '开始第1组' }).click();
+  await page.getByRole('button', { name: '开始本组' }).click();
 
   await expect(page.getByText('设备侧离线语音', { exact: true })).toBeVisible();
   await expect(page.getByTestId('speech-prepare-progress')).toHaveAttribute('aria-live', 'polite');

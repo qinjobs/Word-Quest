@@ -2,6 +2,7 @@ import type { ChallengeWord, ScoreResult, TabletScoreResult } from './types';
 import { normalizeSpeechTranscript, normalizeSpeechTranscriptCore } from '../speech/normalizeTranscript';
 
 const normalizeAnswer = (value: string): string => value
+  .normalize('NFKC')
   .trim()
   .replace(/[\s，。！？；：、“”‘’（）【】《》、.,!?;:'"()\[\]{}]/g, '')
   .toLowerCase();
