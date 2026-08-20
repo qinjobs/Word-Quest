@@ -1,4 +1,11 @@
-import type { ChallengeWord, StudyGroup, TabletLibraryCard } from './types';
+import manifest from './data/exam-vocabulary/manifest.json';
+import type {
+  ChallengeWord,
+  ImportedLibraryId,
+  StudyGroup,
+  TabletLibraryCard,
+  VocabularyLibraryData,
+} from './types';
 
 type Grade8Row = readonly [number, string, string, string, string];
 
@@ -76,8 +83,9 @@ export const GRADE8_UNIT1_GROUP1: StudyGroup = {
   wordIds: TABLET_GROUP_WORDS.map((word) => word.id),
 };
 
-export const TABLET_LIBRARIES: TabletLibraryCard[] = [
-  {
+export const GRADE8_LIBRARY_DATA: VocabularyLibraryData = {
+  schemaVersion: 1,
+  library: {
     id: 'grade8-s1',
     name: '八年级上册英语单词',
     sourceLabel: '当前教材',
@@ -85,6 +93,42 @@ export const TABLET_LIBRARIES: TabletLibraryCard[] = [
     unitCount: 9,
     mockOnly: false,
   },
+  units: [{
+    id: GRADE8_UNIT1_GROUP1.unitId,
+    title: GRADE8_UNIT1_GROUP1.unitTitle,
+    order: 1,
+    groupIds: [GRADE8_UNIT1_GROUP1.id],
+  }],
+  groups: [GRADE8_UNIT1_GROUP1],
+  words: TABLET_GROUP_WORDS.map((word, index) => ({
+    ...word,
+    sourceOrder: index + 1,
+    sourceGroup: GRADE8_UNIT1_GROUP1.unitTitle,
+  })),
+  importReport: {
+    sourceFile: '八年级上册英语单词背诵表_整理版.xlsx',
+    sha256: '',
+    inputLineCount: 30,
+    sourceEntryCount: 30,
+    importedCount: 30,
+    duplicateCount: 0,
+    rejectCount: 0,
+    groupCount: 1,
+    classificationCount: 1,
+  },
+};
+
+const importedCards = manifest.libraries.map((library): TabletLibraryCard => ({
+  id: library.id as ImportedLibraryId,
+  name: library.name,
+  sourceLabel: library.sourceLabel,
+  totalWords: library.importedCount,
+  unitCount: library.classificationCount,
+  mockOnly: false,
+}));
+
+export const TABLET_LIBRARIES: TabletLibraryCard[] = [
+  GRADE8_LIBRARY_DATA.library,
   {
     id: 'core-seed-500',
     name: '中小学核心种子词汇',
@@ -101,4 +145,5 @@ export const TABLET_LIBRARIES: TabletLibraryCard[] = [
     unitCount: 1,
     mockOnly: true,
   },
+  ...importedCards,
 ];

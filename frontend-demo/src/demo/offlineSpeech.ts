@@ -1,4 +1,5 @@
 import { TABLET_GROUP_WORDS } from './tabletLibrary';
+import type { ChallengeWord } from './types';
 
 export type OfflineSpeechStatus = 'listening' | 'transcribing';
 
@@ -19,14 +20,16 @@ export interface OfflineSpeechRecognizer {
 
 type FixtureMap = Record<string, OfflineSpeechResult>;
 
-const DEFAULT_FIXTURES: FixtureMap = Object.fromEntries(
-  TABLET_GROUP_WORDS.map((word, index) => [
+export const createDefaultSpeechFixtures = (words: readonly ChallengeWord[]): FixtureMap => Object.fromEntries(
+  words.map((word, index) => [
     word.id,
     index % 4 === 1
       ? { kind: 'success', transcript: '完全无关' }
       : { kind: 'success', transcript: word.accepted[0] ?? word.definition },
   ]),
 );
+
+const DEFAULT_FIXTURES: FixtureMap = createDefaultSpeechFixtures(TABLET_GROUP_WORDS);
 
 function abortError(): DOMException {
   return new DOMException('Recognition cancelled.', 'AbortError');

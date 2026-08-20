@@ -47,6 +47,7 @@ const STATE_KEYS = [
   'levelComplete',
   'reportAcknowledged',
   'pendingSync',
+  'sessionWordIds',
 ] as const;
 const UTC_MILLISECOND_ISO_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
@@ -68,6 +69,7 @@ interface PersistedDemoStateV2 {
   levelComplete: boolean;
   reportAcknowledged: boolean;
   pendingSync: number;
+  sessionWordIds: string[];
 }
 
 export type DemoStateLoadStatus = 'empty' | 'loaded' | 'reset';
@@ -102,6 +104,14 @@ const isStringArray = (value: unknown): value is string[] => (
   Array.isArray(value) && value.every((item) => typeof item === 'string')
 );
 
+const isSessionWordIds = (value: unknown): value is string[] => (
+  isStringArray(value)
+  && value.length > 0
+  && value.length <= 30
+  && new Set(value).size === value.length
+  && value.every((wordId) => wordId.trim().length > 0)
+);
+
 const isTabletWordState = (value: unknown): value is TabletWordState => (
   typeof value === 'string' && WORD_STATES.some((state) => state === value)
 );
@@ -122,7 +132,7 @@ const isTabletLibraryId = (value: unknown): value is TabletLibraryId => (
   typeof value === 'string' && TABLET_LIBRARIES.some((library) => library.id === value)
 );
 
-const selectionIsValid = (value: Record<string, unknown>): boolean => {
+const selectionIsValid = (value: Record<string, unknown>, wordIds: readonly string[]): boolean => {
   const allNull = value.selectedLibraryId === null
     && value.selectedUnitId === null
     && value.selectedGroupId === null;
@@ -130,10 +140,18 @@ const selectionIsValid = (value: Record<string, unknown>): boolean => {
     return value.sessionStartedAt === null;
   }
 
-  return isTabletLibraryId(value.selectedLibraryId)
-    && value.selectedUnitId === GRADE8_UNIT1_GROUP1.unitId
+  if (!isTabletLibraryId(value.selectedLibraryId)
+    || typeof value.selectedUnitId !== 'string'
+    || typeof value.selectedGroupId !== 'string'
+    || value.onboardingComplete !== true) {
+    return false;
+  }
+  const usesStaticFixture = wordIds.length === WORD_IDS.length
+    && wordIds.every((wordId, index) => wordId === WORD_IDS[index]);
+  return !usesStaticFixture || (
+    value.selectedUnitId === GRADE8_UNIT1_GROUP1.unitId
     && value.selectedGroupId === GRADE8_UNIT1_GROUP1.id
-    && value.onboardingComplete === true;
+  );
 };
 
 const normalizeResult = (
@@ -176,10 +194,12 @@ const normalizeState = (value: unknown): DemoState | null => {
 
   const wordStates = value.wordStates;
   const results = value.results;
+  const sessionWordIds = value.sessionWordIds;
   if (value.schemaVersion !== SCHEMA_VERSION
     || typeof value.authenticated !== 'boolean'
     || typeof value.onboardingComplete !== 'boolean'
-    || !selectionIsValid(value)
+    || !isSessionWordIds(sessionWordIds)
+    || !selectionIsValid(value, sessionWordIds)
     || !(value.sessionStartedAt === null || isCanonicalTimestamp(value.sessionStartedAt))
     || !isGradeBand(value.gradeBand)
     || !isDailyGoal(value.dailyGoal)
@@ -187,7 +207,7 @@ const normalizeState = (value: unknown): DemoState | null => {
     || !(value.activeWordId === null || typeof value.activeWordId === 'string')
     || !(value.lastCompletedWordId === null || typeof value.lastCompletedWordId === 'string')
     || !isRecord(wordStates)
-    || !hasExactKeys(wordStates, WORD_IDS)
+    || !hasExactKeys(wordStates, sessionWordIds)
     || !isRecord(results)
     || typeof value.levelComplete !== 'boolean'
     || typeof value.reportAcknowledged !== 'boolean'
@@ -197,7 +217,7 @@ const normalizeState = (value: unknown): DemoState | null => {
     return null;
   }
 
-  const orderedStates = WORD_IDS.map((wordId) => wordStates[wordId]);
+  const orderedStates = sessionWordIds.map((wordId) => wordStates[wordId]);
   if (!orderedStates.every(isTabletWordState)) {
     return null;
   }
@@ -207,13 +227,13 @@ const normalizeState = (value: unknown): DemoState | null => {
     completedCount += 1;
   }
 
-  const complete = completedCount === WORD_IDS.length;
-  const expectedActiveWordId = complete ? null : WORD_IDS[completedCount];
+  const complete = completedCount === sessionWordIds.length;
+  const expectedActiveWordId = complete ? null : sessionWordIds[completedCount];
   const unfinishedStatesAreValid = complete
     ? true
     : orderedStates[completedCount] === 'active'
       && orderedStates.slice(completedCount + 1).every((state) => state === 'unseen');
-  const expectedLastCompletedWordId = completedCount === 0 ? null : WORD_IDS[completedCount - 1];
+  const expectedLastCompletedWordId = completedCount === 0 ? null : sessionWordIds[completedCount - 1];
 
   if (!unfinishedStatesAreValid
     || value.activeWordId !== expectedActiveWordId
@@ -223,7 +243,7 @@ const normalizeState = (value: unknown): DemoState | null => {
     return null;
   }
 
-  const completedWordIds = WORD_IDS.slice(0, completedCount);
+  const completedWordIds = sessionWordIds.slice(0, completedCount);
   if (!hasExactKeys(results, completedWordIds)
     || (completedCount > 0
       && (!isTabletLibraryId(value.selectedLibraryId)
@@ -258,12 +278,13 @@ const normalizeState = (value: unknown): DemoState | null => {
     activeWordId: value.activeWordId,
     lastCompletedWordId: value.lastCompletedWordId,
     wordStates: Object.fromEntries(
-      WORD_IDS.map((wordId, index) => [wordId, orderedStates[index]]),
+      sessionWordIds.map((wordId, index) => [wordId, orderedStates[index]]),
     ) as Record<string, TabletWordState>,
     results: normalizedResults,
     levelComplete: value.levelComplete,
     reportAcknowledged: value.reportAcknowledged,
     pendingSync: value.pendingSync,
+    sessionWordIds: [...sessionWordIds],
   };
 };
 
@@ -318,6 +339,7 @@ export function loadDemoState(fallback: DemoState): DemoState {
 
 export function saveDemoState(state: DemoState): boolean {
   try {
+    const sessionWordIds = state.sessionWordIds ?? WORD_IDS;
     const persisted: PersistedDemoStateV2 = {
       schemaVersion: SCHEMA_VERSION,
       authenticated: state.authenticated,
@@ -332,10 +354,10 @@ export function saveDemoState(state: DemoState): boolean {
       activeWordId: state.activeWordId,
       lastCompletedWordId: state.lastCompletedWordId,
       wordStates: Object.fromEntries(
-        WORD_IDS.map((wordId) => [wordId, state.wordStates[wordId]]),
+        sessionWordIds.map((wordId) => [wordId, state.wordStates[wordId]]),
       ) as Record<string, TabletWordState>,
       results: Object.fromEntries(
-        WORD_IDS
+        sessionWordIds
           .filter((wordId) => Object.hasOwn(state.results, wordId))
           .map((wordId) => {
             const result = state.results[wordId];
@@ -356,6 +378,7 @@ export function saveDemoState(state: DemoState): boolean {
       levelComplete: state.levelComplete,
       reportAcknowledged: state.reportAcknowledged,
       pendingSync: state.pendingSync,
+      sessionWordIds: [...sessionWordIds],
     };
 
     if (!normalizeState(persisted)) {

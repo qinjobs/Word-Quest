@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TABLET_GROUP_WORDS } from './tabletLibrary';
-import { createBrowserMockSpeechRecognizer } from './offlineSpeech';
+import { createBrowserMockSpeechRecognizer, createDefaultSpeechFixtures } from './offlineSpeech';
 
 afterEach(() => {
   vi.clearAllTimers();
@@ -9,6 +9,27 @@ afterEach(() => {
 });
 
 describe('BrowserMockSpeechRecognizer', () => {
+  it('builds deterministic fixtures for the active library session', async () => {
+    const words = [
+      { ...TABLET_GROUP_WORDS[0], id: 'imported-1', definition: '保护', accepted: ['保护'] },
+      { ...TABLET_GROUP_WORDS[1], id: 'imported-2', definition: '学习', accepted: ['学习'] },
+    ];
+    const recognizer = createBrowserMockSpeechRecognizer({
+      fixtures: createDefaultSpeechFixtures(words),
+      stageDelayMs: 0,
+    });
+    const options = { signal: new AbortController().signal, onStatus: () => undefined };
+
+    await expect(recognizer.recognize('imported-1', options)).resolves.toEqual({
+      kind: 'success',
+      transcript: '保护',
+    });
+    await expect(recognizer.recognize('imported-2', options)).resolves.toEqual({
+      kind: 'success',
+      transcript: '完全无关',
+    });
+  });
+
   it.each([Number.NaN, Number.POSITIVE_INFINITY, -1])(
     'rejects invalid stage delay %s at factory creation',
     (stageDelayMs) => {

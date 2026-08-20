@@ -90,7 +90,7 @@ async function enterTabletChallenge(page: Page, query = '') {
   await page.getByLabel('密码').fill('123456');
   await page.getByRole('button', { name: '登录', exact: true }).click();
   await page.getByRole('button', { name: /八年级上册英语单词/ }).click();
-  await page.getByRole('button', { name: '开始第1组' }).click();
+  await page.getByRole('button', { name: '开始本组' }).click();
   await expect(page.getByTestId('current-ui-id')).toHaveText('UI-09');
 }
 
