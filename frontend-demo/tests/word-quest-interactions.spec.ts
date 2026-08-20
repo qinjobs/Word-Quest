@@ -34,6 +34,7 @@ function completedLearningSnapshot(reportAcknowledged = true) {
     levelComplete: true,
     reportAcknowledged,
     pendingSync: 3,
+    sessionWordIds: GROUP_WORD_IDS,
   };
 }
 
