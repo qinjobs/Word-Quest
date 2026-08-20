@@ -82,6 +82,9 @@ import type { AsrErrorCode } from './speech/contract';
 import { formatReplayDuration, replayDurationFromResult } from './speech/answerReplay';
 import { resolveBrowserMockSpeechResult } from './speech/mock/mockRecognizer';
 import { useRecognizerLifecycle } from './speech/useRecognizerLifecycle';
+import { createOfflineWordTts } from './speech/wordTts/createWordTts';
+import type { WordTtsErrorCode } from './speech/wordTts/contract';
+import { useOfflineWordTts, type WordTtsPlaybackStatus } from './speech/wordTts/useOfflineWordTts';
 import { SPEECH_CAPABILITY_COPY } from './demo/speechCapabilities';
 import {
   GRADE8_UNIT1_GROUP1,
@@ -669,6 +672,21 @@ function FeedbackCohortCard({
 }
 
 type SpeechStatus = 'preparing' | 'ready' | 'listening' | 'transcribing' | 'evaluating' | 'no-speech' | 'unavailable';
+
+function wordTtsStatusCopy(
+  status: WordTtsPlaybackStatus,
+  errorCode: WordTtsErrorCode | null,
+): string {
+  if (status === 'queued' || status === 'started') return '正在播放单词发音';
+  if (status === 'done') return '单词发音已完成';
+  if (status === 'error') return '单词发音暂不可用';
+  if (status === 'unavailable') {
+    if (errorCode === 'VOICE_NOT_INSTALLED') return '当前设备未安装离线英语语音包';
+    if (errorCode === 'PLATFORM_UNSUPPORTED') return '此设备暂不支持离线单词发音';
+    return '单词发音暂不可用';
+  }
+  return '待播放';
+}
 type MockSpeechScenario = 'no-speech' | 'unavailable' | 'permission-denied' | null;
 
 const SPEECH_STATUS_COPY: Record<SpeechStatus, string> = {
@@ -797,7 +815,6 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, revi
   const [speechErrorCode, setSpeechErrorCode] = useState<AsrErrorCode | null>(null);
   const [prepareProgress, setPrepareProgress] = useState({ downloadedBytes: 0, totalBytes: 0 });
   const [instantFeedback, setInstantFeedback] = useState<'correct' | 'wrong' | null>(null);
-  const [pronunciationStatus, setPronunciationStatus] = useState<'idle' | 'playing' | 'done'>('idle');
   const [answerReplay, setAnswerReplay] = useState<{ wordId: string; durationMs: number } | null>(null);
   const [answerReplayStatus, setAnswerReplayStatus] = useState<'idle' | 'playing' | 'done' | 'failed'>('idle');
   const answerReplayTimerRef = useRef<number | null>(null);
@@ -840,6 +857,8 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, revi
   );
   const createDeviceRecognizer = useCallback(() => createRecognizer().recognizer, []);
   const recognizer = useRecognizerLifecycle(usesMockRuntime ? createMockRecognizer : createDeviceRecognizer);
+  const createDeviceWordTts = useCallback(() => createOfflineWordTts().tts, []);
+  const wordTts = useOfflineWordTts(createDeviceWordTts);
   const displayedActiveWordId = instantFeedback && attemptedWordIdRef.current
     ? attemptedWordIdRef.current
     : challengeState.activeWordId;
@@ -914,8 +933,9 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, revi
   }, [recognizer, uiId]);
 
   useEffect(() => {
-    setPronunciationStatus('idle');
-  }, [challengeState.lastCompletedWordId]);
+    if (uiId === 'UI-17') return;
+    void wordTts.stop();
+  }, [uiId, wordTts.stop]);
 
   const playLocalCue = useCallback((kind: 'correct' | 'wrong') => {
     if (mockAudioBlocked) {
@@ -1032,14 +1052,9 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, revi
   if (uiId === 'UI-17') {
     const completedWord = activeWords.find((word) => word.id === challengeState.lastCompletedWordId);
     const completedResult = completedWord ? challengeState.results[completedWord.id] : undefined;
-    const playPronunciation = () => {
-      if (feedbackTimerRef.current !== null) window.clearTimeout(feedbackTimerRef.current);
-      setPronunciationStatus('playing');
-      playLocalCue('correct');
-      feedbackTimerRef.current = window.setTimeout(() => {
-        feedbackTimerRef.current = null;
-        setPronunciationStatus('done');
-      }, 520);
+    const playWordPronunciation = () => {
+      if (!completedWord) return;
+      void wordTts.speak(completedWord.lemma);
     };
     const replayDurationMs = completedWord && answerReplay?.wordId === completedWord.id
       ? answerReplay.durationMs
@@ -1060,13 +1075,14 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, revi
     };
     const nextWord = () => {
       keyboard.hide();
+      void wordTts.stop();
       clearAnswerReplay();
       navigate(state.levelComplete ? 'UI-18' : 'UI-09');
     };
 
     return (
       <section className="challenge-screen tablet-standard-answer">
-        <AppHeader uiId={uiId} title="标准答案" inverse onBack={() => { clearAnswerReplay(); routeWithinChallenge('UI-09'); }} />
+        <AppHeader uiId={uiId} title="标准答案" inverse onBack={() => { void wordTts.stop(); clearAnswerReplay(); routeWithinChallenge('UI-09'); }} />
         {reviewDirect ? <p className="mock-note tablet-mock-disclosure" data-testid="review-fixture-notice"><InfoCircledIcon />评审隔离 Fixture · 不写入业务学习进度</p> : null}
         {qaMockLabels.length > 0 ? <p className="tablet-qa-mock"><InfoCircledIcon />QA Mock · {qaMockLabels.join(' · ')}</p> : null}
         {completedWord && completedResult ? (
@@ -1077,8 +1093,8 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, revi
             <p className="tablet-standard-ipa">{completedWord.ipa}</p>
             <div className="tablet-standard-definition"><small>标准中文释义</small><strong data-testid="standard-definition">{completedWord.definition}</strong></div>
             <div className="tablet-pronunciation-row">
-              <button className="outline-button" type="button" onClick={playPronunciation}><SpeakerLoudIcon />播放反馈提示音</button>
-              <span role="status" aria-live="polite">{pronunciationStatus === 'playing' ? '提示音 Mock 播放中' : pronunciationStatus === 'done' ? '提示音 Mock 播放完成' : '提示音 Mock 待播放'}</span>
+              <button className="outline-button" type="button" onClick={playWordPronunciation} data-testid="word-pronunciation-control"><SpeakerLoudIcon />单词发音</button>
+              <span role="status" aria-live="polite">{wordTtsStatusCopy(wordTts.status, wordTts.errorCode)}</span>
             </div>
             {replayDurationMs !== null ? <div className="tablet-pronunciation-row" data-testid="answer-replay-control">
               <button className="outline-button" type="button" onClick={playAnswerReplay}><SpeakerLoudIcon />回放我的作答（{formatReplayDuration(replayDurationMs)}）</button>
