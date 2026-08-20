@@ -10,6 +10,7 @@ import {
   type DemoAction,
   type DemoState,
 } from './reducer';
+import type { LibrarySession } from './types';
 
 const SESSION_STARTED_AT = '2026-08-02T08:00:00.000Z';
 const INVALID_TIMESTAMP_CASES = [
@@ -66,6 +67,49 @@ const answerWords = (count: number): DemoState => {
 };
 
 describe('thirty-word tablet learning state', () => {
+  it('starts and scores a session from an imported library without grade-eight word leakage', () => {
+    const words = [
+      { ...TABLET_GROUP_WORDS[0], id: 'core-00001', lemma: 'protect', definition: '保护', accepted: ['保护'] },
+      { ...TABLET_GROUP_WORDS[1], id: 'core-00002', lemma: 'learn', definition: '学习', accepted: ['学习'] },
+    ];
+    const session: LibrarySession = {
+      library: {
+        id: 'gaokao-core-688',
+        name: '高考英语核心高频 688 词',
+        sourceLabel: '高考核心高频',
+        totalWords: 688,
+        unitCount: 1,
+        mockOnly: false,
+      },
+      unit: { id: 'core-unit-1', title: '核心高频', order: 1, groupIds: ['core-group-1'] },
+      group: { id: 'core-group-1', unitId: 'core-unit-1', unitTitle: '核心高频', order: 1, wordIds: words.map((word) => word.id) },
+      words,
+    };
+    let state = demoReducer(createInitialState(), {
+      type: 'SELECT_LIBRARY',
+      libraryId: 'gaokao-core-688',
+      session,
+    });
+    state = demoReducer(state, { type: 'START_GROUP', startedAt: SESSION_STARTED_AT });
+    state = demoReducer(state, {
+      type: 'ANSWER_WORD',
+      wordId: words[0].id,
+      word: words[0],
+      answer: '保护',
+      answeredAt: '2026-08-02T08:01:00.000Z',
+    });
+
+    expect(state.selectedLibraryId).toBe('gaokao-core-688');
+    expect(state.activeWordId).toBe(words[1].id);
+    expect(state.results[words[0].id]?.grade).toBe('correct');
+    expect(state.wordStates).not.toHaveProperty(TABLET_GROUP_WORDS[0].id);
+    expect(selectWordWindow(state, words).map((word) => word?.id)).toEqual([
+      words[0].id,
+      words[1].id,
+      undefined,
+    ]);
+  });
+
   it('creates the schema v2 default state with one active word and 29 unseen words', () => {
     const state = createInitialState();
 

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createInitialState, demoReducer, type DemoState } from './reducer';
 import { GRADE8_UNIT1_GROUP1, TABLET_GROUP_WORDS, TABLET_LIBRARIES } from './tabletLibrary';
+import type { LibrarySession } from './types';
 import {
   clearDemoState,
   loadDemoState,
@@ -107,6 +108,38 @@ afterEach(() => {
 });
 
 describe('demo state storage v2', () => {
+  it('round-trips an imported library session without accepting grade-eight word ids', () => {
+    const storage = new MemoryStorage();
+    vi.stubGlobal('localStorage', storage);
+    const words = [
+      { ...TABLET_GROUP_WORDS[0], id: 'topic-00001', definition: '家庭', accepted: ['家庭'] },
+      { ...TABLET_GROUP_WORDS[1], id: 'topic-00002', definition: '学校', accepted: ['学校'] },
+    ];
+    const session: LibrarySession = {
+      library: { id: 'zhongkao-topic', name: '中考话题', sourceLabel: '导入', totalWords: 2, unitCount: 1, mockOnly: false },
+      unit: { id: 'topic-unit', title: '学校', order: 1, groupIds: ['topic-group'] },
+      group: { id: 'topic-group', unitId: 'topic-unit', unitTitle: '学校', order: 1, wordIds: words.map((word) => word.id) },
+      words,
+    };
+    let state = demoReducer(createInitialState(), {
+      type: 'SELECT_LIBRARY',
+      libraryId: 'zhongkao-topic',
+      session,
+    });
+    state = demoReducer(state, { type: 'START_GROUP', startedAt: STARTED_AT });
+    state = demoReducer(state, {
+      type: 'ANSWER_WORD',
+      wordId: words[0].id,
+      word: words[0],
+      answer: '家庭',
+      answeredAt: '2026-08-02T08:01:00.000Z',
+    });
+
+    expect(saveDemoState(state)).toBe(true);
+    expect(loadDemoState(createInitialState())).toEqual(state);
+    expect(Object.keys(state.wordStates)).toEqual(words.map((word) => word.id));
+  });
+
   it('returns the same fallback and empty status when neither storage key exists', () => {
     const storage = new MemoryStorage();
     vi.stubGlobal('localStorage', storage);
@@ -163,6 +196,7 @@ describe('demo state storage v2', () => {
       'levelComplete',
       'reportAcknowledged',
       'pendingSync',
+      'sessionWordIds',
     ]);
     expect(loadDemoState(createInitialState())).toEqual(state);
   });

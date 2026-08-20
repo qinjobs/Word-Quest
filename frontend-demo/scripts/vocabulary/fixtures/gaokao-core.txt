@@ -1,0 +1,5 @@
+序号	单词	音标	词义
+1	personal	['pə:sənl]	adj.私人的
+2	lead	[li:d]	v.导致（to），带领
+n.领头位置
+3	protect	[prə'tekt]	v.保护

@@ -72,8 +72,8 @@ describe('tablet study library', () => {
     ]);
   });
 
-  it('exposes the three tablet libraries with only grade eight as production data', () => {
-    expect(TABLET_LIBRARIES).toEqual([
+  it('preserves the three existing tablet libraries and exposes imported data as production libraries', () => {
+    expect(TABLET_LIBRARIES.slice(0, 3)).toEqual([
       {
         id: 'grade8-s1',
         name: '八年级上册英语单词',
@@ -101,6 +101,11 @@ describe('tablet study library', () => {
     ]);
     expect(TABLET_LIBRARIES.filter((library) => !library.mockOnly).map((library) => library.id)).toEqual([
       'grade8-s1',
+      'gaokao-order',
+      'gaokao-core-688',
+      'zhongkao-pos',
+      'zhongkao-topic',
+      'zhongkao-alpha',
     ]);
   });
 });

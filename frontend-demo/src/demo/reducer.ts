@@ -6,6 +6,7 @@ import {
 import { scoreTabletAnswer } from './scoring';
 import type {
   ChallengeWord,
+  LibrarySession,
   TabletAnswerGrade,
   TabletAnswerResult,
   TabletLibraryId,
@@ -38,25 +39,29 @@ export interface DemoState {
   levelComplete: boolean;
   reportAcknowledged: boolean;
   pendingSync: number;
+  sessionWordIds?: string[];
 }
 
 export type DemoAction =
   | { type: 'AUTHENTICATE' }
   | { type: 'SIGN_OUT' }
   | { type: 'COMPLETE_ONBOARDING' }
-  | { type: 'SELECT_LIBRARY'; libraryId: TabletLibraryId }
+  | { type: 'SELECT_LIBRARY'; libraryId: TabletLibraryId; session?: LibrarySession }
+  | { type: 'SELECT_GROUP'; libraryId: TabletLibraryId; session: LibrarySession }
   | { type: 'START_GROUP'; startedAt: string }
   | { type: 'SET_GRADE_BAND'; gradeBand: GradeBand }
   | { type: 'SET_DAILY_GOAL'; dailyGoal: DailyGoal }
   | {
     type: 'ANSWER_WORD';
     wordId: string;
+    word?: ChallengeWord;
     answer: string;
     answeredAt: string;
   }
   | {
     type: 'REVEAL_WORD';
     wordId: string;
+    word?: ChallengeWord;
     answeredAt: string;
   }
   | { type: 'ACKNOWLEDGE_REPORT' }
@@ -75,14 +80,24 @@ const isValidTimestamp = (value: unknown): value is string => {
   return Number.isFinite(parsed.getTime()) && parsed.toISOString() === value;
 };
 
-const hasValidGroupSelection = (state: DemoState): boolean => (
-  TABLET_LIBRARIES.some((library) => library.id === state.selectedLibraryId)
-  && state.selectedUnitId === GRADE8_UNIT1_GROUP1.unitId
-  && state.selectedGroupId === GRADE8_UNIT1_GROUP1.id
-);
+const hasValidGroupSelection = (state: DemoState): boolean => {
+  if (!TABLET_LIBRARIES.some((library) => library.id === state.selectedLibraryId)
+    || typeof state.selectedUnitId !== 'string'
+    || typeof state.selectedGroupId !== 'string'
+    || (state.sessionWordIds ?? GRADE8_UNIT1_GROUP1.wordIds).length === 0) {
+    return false;
+  }
+  if (state.selectedLibraryId === 'grade8-s1'
+    || state.selectedLibraryId === 'core-seed-500'
+    || state.selectedLibraryId === 'school-extension') {
+    return state.selectedUnitId === GRADE8_UNIT1_GROUP1.unitId
+      && state.selectedGroupId === GRADE8_UNIT1_GROUP1.id;
+  }
+  return true;
+};
 
-const isTabletAnswerResult = (value: TabletAnswerResult): boolean => (
-  TABLET_GROUP_WORDS.some((word) => word.id === value.wordId)
+const isTabletAnswerResult = (value: TabletAnswerResult, wordIds: readonly string[]): boolean => (
+  wordIds.includes(value.wordId)
   && ['correct', 'wrong', 'revealed'].some((grade) => grade === value.grade)
   && isValidTimestamp(value.answeredAt)
   && Number.isFinite(value.confidence)
@@ -100,40 +115,41 @@ const completeActiveWord = (
   state: DemoState,
   result: TabletAnswerResult,
 ): DemoState => {
+  const wordIds = state.sessionWordIds ?? GRADE8_UNIT1_GROUP1.wordIds;
   if (!hasValidGroupSelection(state)
     || !isValidTimestamp(state.sessionStartedAt)
     || state.activeWordId !== result.wordId
     || state.wordStates[result.wordId] !== 'active'
     || Object.hasOwn(state.results, result.wordId)
-    || !isTabletAnswerResult(result)) {
+    || !isTabletAnswerResult(result, wordIds)) {
     return state;
   }
 
-  const currentIndex = GRADE8_UNIT1_GROUP1.wordIds.indexOf(result.wordId);
-  if (currentIndex < 0 || TABLET_GROUP_WORDS[currentIndex]?.id !== result.wordId) {
+  const currentIndex = wordIds.indexOf(result.wordId);
+  if (currentIndex < 0) {
     return state;
   }
 
-  const nextWord = TABLET_GROUP_WORDS[currentIndex + 1];
+  const nextWordId = wordIds[currentIndex + 1];
   const wordStates: Record<string, TabletWordState> = {
     ...state.wordStates,
     [result.wordId]: result.grade,
   };
 
-  if (nextWord) {
-    wordStates[nextWord.id] = 'active';
+  if (nextWordId) {
+    wordStates[nextWordId] = 'active';
   }
 
   return {
     ...state,
-    activeWordId: nextWord?.id ?? null,
+    activeWordId: nextWordId ?? null,
     lastCompletedWordId: result.wordId,
     wordStates,
     results: {
       ...state.results,
       [result.wordId]: result,
     },
-    levelComplete: !nextWord,
+    levelComplete: !nextWordId,
     reportAcknowledged: false,
   };
 };
@@ -161,25 +177,27 @@ export function createInitialState(): DemoState {
     levelComplete: false,
     reportAcknowledged: false,
     pendingSync: 3,
+    sessionWordIds: TABLET_GROUP_WORDS.map((word) => word.id),
   };
 }
 
 export function selectWordWindow(
   state: DemoState,
+  words: readonly ChallengeWord[] = TABLET_GROUP_WORDS,
 ): readonly [ChallengeWord | undefined, ChallengeWord | undefined, ChallengeWord | undefined] {
   if (!state.activeWordId) {
     return [undefined, undefined, undefined];
   }
 
-  const currentIndex = TABLET_GROUP_WORDS.findIndex((word) => word.id === state.activeWordId);
+  const currentIndex = words.findIndex((word) => word.id === state.activeWordId);
   if (currentIndex < 0) {
     return [undefined, undefined, undefined];
   }
 
   return [
-    TABLET_GROUP_WORDS[currentIndex - 1],
-    TABLET_GROUP_WORDS[currentIndex],
-    TABLET_GROUP_WORDS[currentIndex + 1],
+    words[currentIndex - 1],
+    words[currentIndex],
+    words[currentIndex + 1],
   ];
 }
 
@@ -191,27 +209,47 @@ export function demoReducer(state: DemoState, action: DemoAction): DemoState {
       return state.authenticated ? { ...state, authenticated: false } : state;
     case 'COMPLETE_ONBOARDING':
       return state.onboardingComplete ? state : { ...state, onboardingComplete: true };
-    case 'SELECT_LIBRARY': {
+    case 'SELECT_LIBRARY':
+    case 'SELECT_GROUP': {
       const library = TABLET_LIBRARIES.find((candidate) => candidate.id === action.libraryId);
       if (!library) {
         return state;
       }
 
+      const session = action.session;
+      const unitId = session?.unit.id ?? GRADE8_UNIT1_GROUP1.unitId;
+      const groupId = session?.group.id ?? GRADE8_UNIT1_GROUP1.id;
+      const words = session?.words ?? TABLET_GROUP_WORDS;
+      const wordIds = words.map((word) => word.id);
       if (state.selectedLibraryId === library.id
-        && state.selectedUnitId === GRADE8_UNIT1_GROUP1.unitId
-        && state.selectedGroupId === GRADE8_UNIT1_GROUP1.id
+        && state.selectedUnitId === unitId
+        && state.selectedGroupId === groupId
         && state.onboardingComplete
         && !state.reportAcknowledged) {
         return state;
       }
 
+      const sameSession = state.selectedLibraryId === library.id
+        && state.selectedUnitId === unitId
+        && state.selectedGroupId === groupId;
+      const wordStates = sameSession
+        ? state.wordStates
+        : Object.fromEntries(wordIds.map((wordId, index) => [wordId, index === 0 ? 'active' : 'unseen'])) as Record<string, TabletWordState>;
+
       return {
         ...state,
         selectedLibraryId: library.id,
-        selectedUnitId: GRADE8_UNIT1_GROUP1.unitId,
-        selectedGroupId: GRADE8_UNIT1_GROUP1.id,
+        selectedUnitId: unitId,
+        selectedGroupId: groupId,
         onboardingComplete: true,
+        sessionStartedAt: sameSession ? state.sessionStartedAt : null,
+        activeWordId: sameSession ? state.activeWordId : wordIds[0] ?? null,
+        lastCompletedWordId: sameSession ? state.lastCompletedWordId : null,
+        wordStates,
+        results: sameSession ? state.results : {},
+        levelComplete: sameSession ? state.levelComplete : false,
         reportAcknowledged: false,
+        sessionWordIds: wordIds,
       };
     }
     case 'START_GROUP':
@@ -241,7 +279,9 @@ export function demoReducer(state: DemoState, action: DemoAction): DemoState {
         return state;
       }
 
-      const word = TABLET_GROUP_WORDS.find((candidate) => candidate.id === action.wordId);
+      const word = action.word?.id === action.wordId
+        ? action.word
+        : TABLET_GROUP_WORDS.find((candidate) => candidate.id === action.wordId);
       if (!word) {
         return state;
       }
@@ -261,7 +301,9 @@ export function demoReducer(state: DemoState, action: DemoAction): DemoState {
         return state;
       }
 
-      const word = TABLET_GROUP_WORDS.find((candidate) => candidate.id === action.wordId);
+      const word = action.word?.id === action.wordId
+        ? action.word
+        : TABLET_GROUP_WORDS.find((candidate) => candidate.id === action.wordId);
       if (!word) {
         return state;
       }
