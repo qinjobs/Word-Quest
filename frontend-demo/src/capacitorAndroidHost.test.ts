@@ -17,4 +17,12 @@ describe('Capacitor Android host', () => {
     expect(manifest).toContain('android.permission.RECORD_AUDIO');
     expect(manifest).not.toMatch(/android\.permission\.(?:READ|WRITE)_(?:EXTERNAL_)?STORAGE/);
   });
+
+  it('declares the bundled HIAI TTS engine required for Huawei offline pronunciation', async () => {
+    const manifest = await readFile(new URL('app/src/main/AndroidManifest.xml', androidRoot), 'utf8');
+
+    expect(manifest).toContain('<queries>');
+    expect(manifest).toContain('android.intent.action.TTS_SERVICE');
+    expect(manifest).toContain('<package android:name="com.huawei.hiai" />');
+  });
 });

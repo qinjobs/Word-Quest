@@ -122,8 +122,8 @@ cd android
 ## 当前开发版本：离线英文单词发音（Task 13）
 
 - UI-17 已将“播放反馈提示音”替换为“单词发音”：仅把当前单词的英文 `lemma` 传入 Android 原生 `OfflineWordTts`，播放完成后显示“单词发音已完成”。UI-09 的答对/答错提示音仍保留，学生“回放我的作答”仍走独立 PCM 回放链路。
-- Android 使用系统 `TextToSpeech`，但只接受本机已安装的、`en-US`、且 `isNetworkConnectionRequired=false` 的语音。不会改用 `en-GB` 等其他口音，不下载语音包，不调用在线 TTS API、浏览器 `SpeechSynthesis` 或任何网络回退。
-- 设备没有符合条件的语音时，原生层返回 `VOICE_NOT_INSTALLED`，UI 显示“当前设备未安装离线英语语音包”；Web/iPad 原生实现完成前会显示“此设备暂不支持离线单词发音”，不伪装为离线可用。
+- Android 使用系统 `TextToSpeech`，优先显式绑定 Huawei HIAI（`com.huawei.hiai`）。先选本机 `en-US` 且 `isNetworkConnectionRequired=false` 的语音；华为设备没有独立 `en-US` 声音时，仅允许 HIAI 已安装的简体中文双语发音人（`zh-CN`/`zh-Hans`）合成英文词。不会下载语音包，不调用在线 TTS API、浏览器 `SpeechSynthesis` 或任何网络回退。
+- 设备没有符合条件的本地发音人时，原生层返回 `VOICE_NOT_INSTALLED`，UI 显示“当前设备未安装离线英语语音包”；Web/iPad 原生实现完成前会显示“此设备暂不支持离线单词发音”，不伪装为离线可用。
 - 连续点击“单词发音”会停止上一段并从头播放当前单词；离开 UI-17、应用暂停或释放插件时停止播放。不会保存 TTS 音频、词文本历史或播放记录，也不新增权限。
-- Android 测试前请在系统设置确认已下载英文（美国）离线语音包；随后断开 Wi-Fi 与移动数据，在 UI-17 点击“单词发音”验证。验收时还应点击“回放我的作答”，确认学生 PCM 回放保持可用。
-- 2026-08-21 MatePad Pro 调试修复了两项升级/生命周期问题：Service Worker 的导航请求改为 network-first，避免 APK 升级后继续运行旧版按钮代码；React StrictMode 的临时清理只关闭当次 TTS 引擎，不再永久禁用 Capacitor 插件。当前设备已验证 UI-17 显示“单词发音”且原生调用返回 `VOICE_NOT_INSTALLED`；该 MatePad 仅安装讯飞中文发音人，尚无离线 `en-US` 语音包，真实英文听感验收待安装兼容语音包后执行。
+- Android 测试请断开 Wi-Fi 与移动数据，在 UI-17 点击“单词发音”验证；华为设备应在系统设置中保持 HIAI 本地发音人可用。验收时还应点击“回放我的作答”，确认学生 PCM 回放保持可用。
+- 2026-08-21 MatePad Pro 调试修复了两项升级/生命周期问题：Service Worker 的导航请求改为 network-first，避免 APK 升级后继续运行旧版按钮代码；React StrictMode 的临时清理只关闭当次 TTS 引擎，不再永久禁用 Capacitor 插件。随后按设备要求改为默认绑定 HIAI，并加入 `zh-Hans` 简体中文双语发音人兼容。关闭 Wi-Fi 和移动数据后，UI-17 播放 `dinosaur` 返回“单词发音已完成”；系统日志确认 HIAI 完成了本地 PCM 合成（40,186 bytes）。最终英文听感由设备现场验收确认。

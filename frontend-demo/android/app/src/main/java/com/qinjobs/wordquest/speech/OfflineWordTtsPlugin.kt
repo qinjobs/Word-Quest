@@ -1,8 +1,10 @@
 package com.qinjobs.wordquest.speech
 
+import android.content.Intent
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.util.Log
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
@@ -12,14 +14,16 @@ import com.getcapacitor.annotation.CapacitorPlugin
 /**
  * Android TextToSpeech bridge for one-word English pronunciation.
  *
- * The bridge deliberately selects an installed, non-network en-US voice only.
- * It neither downloads a voice nor falls back to a cloud service.
+ * The bridge selects a local en-US voice when installed, or Huawei HIAI's
+ * bundled simplified-Chinese bilingual voice on Huawei devices. It neither
+ * downloads a voice nor falls back to a cloud service.
  */
 @CapacitorPlugin(name = "OfflineWordTts")
 class OfflineWordTtsPlugin : Plugin() {
     private val lock = Any()
     private val lifecycle = WordTtsPluginLifecycle()
     private var engine: TextToSpeech? = null
+    private var enginePackageName: String? = null
     private var initializing = false
     private val awaitingEngine = mutableListOf<EngineRequest>()
 
@@ -38,7 +42,7 @@ class OfflineWordTtsPlugin : Plugin() {
 
         getActivity().runOnUiThread {
             withEngine(onReady = { textToSpeech ->
-                val selected = selectOfflineUsEnglishVoice(
+                val selected = selectOfflineWordVoice(
                     textToSpeech.voices.orEmpty().map { voice ->
                         OfflineWordTtsVoice(
                             name = voice.name,
@@ -46,11 +50,19 @@ class OfflineWordTtsPlugin : Plugin() {
                             requiresNetwork = voice.isNetworkConnectionRequired,
                         )
                     },
+                    enginePackageName,
                 )
                 val nativeVoice = selected?.let { selectedVoice ->
                     textToSpeech.voices.orEmpty().firstOrNull { voice -> voice.name == selectedVoice.name }
                 }
                 if (nativeVoice == null) {
+                    Log.w(
+                        LOG_TAG,
+                        "No permitted offline word voice: engine=$enginePackageName, voices=" +
+                            textToSpeech.voices.orEmpty().joinToString { voice ->
+                                "${voice.name}:${voice.locale.toLanguageTag()}:network=${voice.isNetworkConnectionRequired}"
+                            },
+                    )
                     call.reject("当前设备未安装离线英语语音包。", "VOICE_NOT_INSTALLED")
                     return@withEngine
                 }
@@ -116,7 +128,7 @@ class OfflineWordTtsPlugin : Plugin() {
         }
 
         val context = getContext().applicationContext
-        TextToSpeech(context) { status ->
+        val initListener: (Int) -> Unit = { status ->
             getActivity().runOnUiThread {
                 val callbacks: List<EngineRequest>
                 val initialized: TextToSpeech?
@@ -132,13 +144,21 @@ class OfflineWordTtsPlugin : Plugin() {
                     callbacks.forEach { callback -> callback.onReady(initialized) }
                 }
             }
-        }.also { created ->
+        }
+        val selectedEnginePackage = if (hasHiaiTtsEngine(context)) HIAI_TTS_ENGINE else null
+        val created = if (selectedEnginePackage != null) {
+            TextToSpeech(context, initListener, HIAI_TTS_ENGINE)
+        } else {
+            TextToSpeech(context, initListener)
+        }
+        created.also {
             synchronized(lock) {
                 if (!lifecycle.canInitialize()) {
-                    created.shutdown()
+                    it.shutdown()
                 } else {
-                    engine = created
-                    created.setOnUtteranceProgressListener(progressListener)
+                    engine = it
+                    enginePackageName = selectedEnginePackage
+                    it.setOnUtteranceProgressListener(progressListener)
                 }
             }
         }
@@ -158,7 +178,10 @@ class OfflineWordTtsPlugin : Plugin() {
             if (reusable) lifecycle.releaseForReuse() else lifecycle.markDestroyed()
             initializing = false
             awaitingEngine.clear()
-            engine.also { engine = null }
+            engine.also {
+                engine = null
+                enginePackageName = null
+            }
         } ?: return
         getActivity().runOnUiThread {
             toClose.stop()
@@ -184,7 +207,14 @@ class OfflineWordTtsPlugin : Plugin() {
         )
     }
 
+    private fun hasHiaiTtsEngine(context: android.content.Context): Boolean = context.packageManager
+        .resolveService(
+            Intent(TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE).setPackage(HIAI_TTS_ENGINE),
+            0,
+        ) != null
+
     private companion object {
+        const val LOG_TAG = "OfflineWordTts"
         val UTTERANCE_ID = Regex("^[A-Za-z0-9-]{1,128}$")
     }
 

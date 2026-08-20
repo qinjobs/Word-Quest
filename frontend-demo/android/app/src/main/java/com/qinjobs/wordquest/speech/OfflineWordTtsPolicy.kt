@@ -10,6 +10,8 @@ data class OfflineWordTtsVoice(
     val requiresNetwork: Boolean,
 )
 
+const val HIAI_TTS_ENGINE = "com.huawei.hiai"
+
 /**
  * Select only a locally installed American-English voice. We intentionally do
  * not substitute another English locale or a cloud voice when it is absent.
@@ -18,6 +20,25 @@ fun selectOfflineUsEnglishVoice(voices: Iterable<OfflineWordTtsVoice>): OfflineW
     voices.firstOrNull { voice ->
         voice.languageTag.equals("en-US", ignoreCase = true) && !voice.requiresNetwork
     }
+
+/**
+ * Prefer a dedicated offline American-English voice. Huawei's bundled HIAI
+ * engine is an explicit exception: its installed Mandarin speakers synthesize
+ * English words locally, so its offline zh-CN speaker is valid for this
+ * word-pronunciation feature. Other Mandarin-only engines are not accepted.
+ */
+fun selectOfflineWordVoice(
+    voices: Iterable<OfflineWordTtsVoice>,
+    enginePackageName: String?,
+): OfflineWordTtsVoice? = selectOfflineUsEnglishVoice(voices)
+    ?: voices.firstOrNull { voice ->
+        enginePackageName == HIAI_TTS_ENGINE
+            && isHiaiSimplifiedChineseTag(voice.languageTag)
+            && !voice.requiresNetwork
+    }
+
+private fun isHiaiSimplifiedChineseTag(languageTag: String): Boolean =
+    languageTag.equals("zh-CN", ignoreCase = true) || languageTag.equals("zh-Hans", ignoreCase = true)
 
 /**
  * Accept a short printable word or inflection list while keeping native input
