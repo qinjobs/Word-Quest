@@ -25,3 +25,20 @@ fun selectOfflineUsEnglishVoice(voices: Iterable<OfflineWordTtsVoice>): OfflineW
  */
 fun isAllowedTtsLemma(value: String): Boolean =
     value.isNotBlank() && value.length <= 160 && value.none { character -> character.isISOControl() }
+
+/**
+ * Capacitor can run React StrictMode's temporary effect cleanup without the
+ * Android Activity being destroyed. Releasing an engine for that cleanup must
+ * therefore keep the plugin available for the next screen mount.
+ */
+class WordTtsPluginLifecycle {
+    private var destroyed = false
+
+    fun canInitialize(): Boolean = !destroyed
+
+    fun releaseForReuse() = Unit
+
+    fun markDestroyed() {
+        destroyed = true
+    }
+}

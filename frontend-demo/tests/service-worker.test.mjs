@@ -114,3 +114,19 @@ test('service worker falls back to the cached app shell for an offline navigatio
 
   assert.equal(await response.text(), 'app-shell');
 });
+
+test('service worker refreshes a cached navigation when the packaged app shell changes', async () => {
+  const harness = await createWorkerHarness();
+  const navigation = {
+    url: 'https://word-quest.test/word-quest/',
+    method: 'GET',
+    mode: 'navigate',
+  };
+  harness.cached.set(navigation.url, new Response('stale-app-shell', { status: 200 }));
+  harness.setFetch(async () => new Response('fresh-app-shell', { status: 200 }));
+
+  const response = await harness.dispatchFetch(navigation);
+
+  assert.equal(await response.text(), 'fresh-app-shell');
+  assert.deepEqual(harness.fetchCalls, [navigation.url]);
+});

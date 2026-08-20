@@ -27,12 +27,16 @@ const cacheFirst = async (request) => {
   return response;
 };
 
-const navigationFallback = async (request) => {
+const navigationNetworkFirst = async (request) => {
+  const cache = await caches.open(APP_SHELL_CACHE);
   try {
-    return await cacheFirst(request);
+    const response = await fetch(request);
+    if (response.ok && response.type !== 'opaque') {
+      await cache.put(request, response.clone());
+    }
+    return response;
   } catch (error) {
-    const cache = await caches.open(APP_SHELL_CACHE);
-    const appShell = await cache.match(APP_SHELL_URL);
+    const appShell = (await cache.match(request)) ?? await cache.match(APP_SHELL_URL);
     if (appShell) return appShell;
     throw error;
   }
@@ -56,7 +60,7 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (!isCacheableRequest(request)) return;
   if (request.mode === 'navigate') {
-    event.respondWith(navigationFallback(request));
+    event.respondWith(navigationNetworkFirst(request));
     return;
   }
   event.respondWith(cacheFirst(request));

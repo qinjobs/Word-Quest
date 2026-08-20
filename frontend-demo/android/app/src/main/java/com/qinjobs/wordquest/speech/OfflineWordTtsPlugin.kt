@@ -8,7 +8,6 @@ import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Android TextToSpeech bridge for one-word English pronunciation.
@@ -19,7 +18,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 @CapacitorPlugin(name = "OfflineWordTts")
 class OfflineWordTtsPlugin : Plugin() {
     private val lock = Any()
-    private val released = AtomicBoolean(false)
+    private val lifecycle = WordTtsPluginLifecycle()
     private var engine: TextToSpeech? = null
     private var initializing = false
     private val awaitingEngine = mutableListOf<EngineRequest>()
@@ -32,8 +31,8 @@ class OfflineWordTtsPlugin : Plugin() {
             call.reject("单词发音参数无效。", "ENGINE_RUNTIME_ERROR")
             return
         }
-        if (released.get()) {
-            call.reject("离线单词发音引擎已释放。", "ENGINE_INIT_FAILED")
+        if (!lifecycle.canInitialize()) {
+            call.reject("离线单词发音引擎不可用。", "ENGINE_INIT_FAILED")
             return
         }
 
@@ -88,7 +87,7 @@ class OfflineWordTtsPlugin : Plugin() {
 
     @PluginMethod
     fun release(call: PluginCall) {
-        releaseEngine()
+        releaseEngine(reusable = true)
         call.resolve()
     }
 
@@ -98,14 +97,14 @@ class OfflineWordTtsPlugin : Plugin() {
     }
 
     override fun handleOnDestroy() {
-        stopEngine()
+        releaseEngine(reusable = false)
         super.handleOnDestroy()
     }
 
     /** Runs [onReady] after engine initialization, or reports an init failure. */
     private fun withEngine(onReady: (TextToSpeech) -> Unit, onUnavailable: () -> Unit) {
         synchronized(lock) {
-            if (released.get()) {
+            if (!lifecycle.canInitialize()) {
                 onUnavailable()
                 return
             }
@@ -123,7 +122,7 @@ class OfflineWordTtsPlugin : Plugin() {
                 val initialized: TextToSpeech?
                 synchronized(lock) {
                     initializing = false
-                    initialized = engine?.takeIf { status == TextToSpeech.SUCCESS && !released.get() }
+                    initialized = engine?.takeIf { status == TextToSpeech.SUCCESS && lifecycle.canInitialize() }
                     callbacks = awaitingEngine.toList()
                     awaitingEngine.clear()
                 }
@@ -135,7 +134,7 @@ class OfflineWordTtsPlugin : Plugin() {
             }
         }.also { created ->
             synchronized(lock) {
-                if (released.get()) {
+                if (!lifecycle.canInitialize()) {
                     created.shutdown()
                 } else {
                     engine = created
@@ -149,10 +148,14 @@ class OfflineWordTtsPlugin : Plugin() {
         getActivity().runOnUiThread { engine?.stop() }
     }
 
-    /** `release` is the only lifecycle path that shuts the native engine down. */
-    private fun releaseEngine() {
+    /**
+     * React cleanup releases the current engine but preserves this Capacitor
+     * plugin for a later mount. Activity destruction is the only permanent
+     * shutdown boundary.
+     */
+    private fun releaseEngine(reusable: Boolean) {
         val toClose = synchronized(lock) {
-            released.set(true)
+            if (reusable) lifecycle.releaseForReuse() else lifecycle.markDestroyed()
             initializing = false
             awaitingEngine.clear()
             engine.also { engine = null }
