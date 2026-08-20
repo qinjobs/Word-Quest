@@ -43,6 +43,12 @@ class UnsupportedRecognizer implements OfflineSpeechRecognizer {
     return { kind: 'unavailable', code: 'PLATFORM_UNSUPPORTED' };
   }
 
+  async playLastAttempt(): Promise<{ durationMs: number }> {
+    throw unsupportedError();
+  }
+
+  async clearLastAttempt(): Promise<void> {}
+
   async dispose(): Promise<void> {}
 }
 
@@ -72,6 +78,16 @@ class LazyWebRecognizer implements OfflineSpeechRecognizer {
     const recognizer = this.recognizer ?? await this.loading?.catch(() => undefined);
     await recognizer?.dispose();
     this.recognizer = undefined;
+  }
+
+  async playLastAttempt(): Promise<{ durationMs: number }> {
+    if (this.disposed || !this.recognizer) throw unsupportedError();
+    return this.recognizer.playLastAttempt();
+  }
+
+  async clearLastAttempt(): Promise<void> {
+    if (this.disposed) return;
+    await this.recognizer?.clearLastAttempt();
   }
 
   private async load(): Promise<OfflineSpeechRecognizer> {

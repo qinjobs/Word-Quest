@@ -10,6 +10,8 @@ function createRecognizer(dispose = vi.fn<() => Promise<void>>().mockResolvedVal
   return {
     prepare: async () => undefined,
     recognize: async () => ({ kind: 'no-speech' as const }),
+    playLastAttempt: async () => ({ durationMs: 1_000 }),
+    clearLastAttempt: async () => undefined,
     dispose,
   } satisfies OfflineSpeechRecognizer;
 }

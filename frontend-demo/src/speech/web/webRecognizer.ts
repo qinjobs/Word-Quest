@@ -247,6 +247,12 @@ export class WebSherpaOnnxRecognizer implements OfflineSpeechRecognizer {
     this.capture = undefined;
   }
 
+  async playLastAttempt(): Promise<{ durationMs: number }> {
+    throw new AsrError('PLATFORM_UNSUPPORTED', '浏览器模式不保留本题作答录音。', { retryable: false });
+  }
+
+  async clearLastAttempt(): Promise<void> {}
+
   private async prepareRuntime(
     signal: AbortSignal,
     onProgress?: (progress: PrepareProgress) => void,

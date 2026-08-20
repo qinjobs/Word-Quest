@@ -109,3 +109,11 @@ cd android
 - 2026-08-10 真机调试：在 HUAWEI MATE XS2（HarmonyOS 4.2.0、Android 12、arm64-v8a）上，固定 WAV 的真实 JNI 仪器测试 `pinnedWaveDecodesToTheExpectedCoreTranscript` 通过（0.727 s）；模型校验中 `tokens.txt` 的硬编码 SHA-256 已修正为实际打包值，避免 `MODEL_INTEGRITY_FAILED`。
 - 真机同时发现并修复 APK 静态资源陈旧问题：Android 原生代码或前端识别路由变更后必须执行 `npm run android:sync` 再构建 APK。旧包会在已经注册 `SherpaOnnx` 插件的情况下错误加载 Web WASM，并在该设备上因内存不足降级为“离线语音暂不可用”；同步后的新包已在 UI-09 调用原生 `SherpaOnnx.prepare`，返回 runtime `1.13.4`、model `2023-02-23`，不再加载 WASM。
 - 真机已完成麦克风授权、`AudioRecord` 16 kHz 采集、native `speechState` / `speechFinal` 回调和无语音超时的端到端验证。仍待补充一次学生实际说出词义（例如当前词 `dinosaur` 说“恐龙”）的现场验收，用于确认真实转写内容、对错反馈和 UI-17 自动跳转。
+
+## 当前开发版本：本题作答语音回放（Task 12）
+
+- Android 原生识别会在内存中保留当前一次作答的 16 kHz / 单声道 / PCM 16-bit 音频，最多 5 秒（约 160 KB）。音频不写入文件、不转为 Base64/WAV、不发送网络，也不会进入 WebView/TypeScript。
+- 仅当原生识别成功并获得有效音频时，UI-17 显示“回放我的作答（N.N 秒）”。每次点击都会从头回放，使用 Android `AudioTrack`；浏览器 WebAssembly、浏览器 Mock 与无语音/失败结果不会显示该按钮。
+- 本题的 PCM 会在开始下一题、UI-17 返回、返回词库、取消、无语音、识别失败、暂停、销毁和显式清理时覆写并释放；不会跨题或跨应用会话保存。
+- 原 UI-17 的“播放发音”已准确改名为“播放反馈提示音”，它仍是本地 Mock 提示音，不是标准单词发音，也不是学生录音。
+- 本版本验证：新增 Android PCM 缓冲单测；前端 unit 439/439、TypeScript production build、Capacitor 同步、Android `arm64-v8a` Debug APK 与模型/JNI 完整性校验均通过。最终设备听感验收：在 UI-09 实际说出中文释义并进入 UI-17，点击“回放我的作答”确认能听到刚才的声音，仍需人工确认。

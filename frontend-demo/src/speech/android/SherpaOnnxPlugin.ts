@@ -17,6 +17,7 @@ export interface NativeFinalEvent {
   readonly sessionId: string;
   readonly kind: 'success' | 'no-speech';
   readonly transcript?: string;
+  readonly replayDurationMs?: number;
 }
 
 export interface NativeSpeechErrorEvent {
@@ -28,6 +29,8 @@ export interface SherpaOnnxPlugin {
   prepare(): Promise<{ runtimeVersion: string; modelVersion: string }>;
   start(options: NativeStartOptions): Promise<void>;
   cancel(options: { sessionId: string }): Promise<void>;
+  playLastAttempt(): Promise<{ durationMs: number }>;
+  clearLastAttempt(): Promise<void>;
   release(): Promise<void>;
   addListener(
     eventName: 'speechState',

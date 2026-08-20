@@ -44,6 +44,8 @@ describe('speech contract', () => {
         onStatus('listening');
         return { kind: 'success', transcript: '范围' };
       },
+      playLastAttempt: async () => ({ durationMs: 1_000 }),
+      clearLastAttempt: async () => undefined,
       dispose: async () => undefined,
     };
     return expect(recognizer.recognize({

@@ -128,6 +128,20 @@ export class CapacitorSherpaOnnxRecognizer implements OfflineSpeechRecognizer {
     return this.disposing;
   }
 
+  async playLastAttempt(): Promise<{ durationMs: number }> {
+    if (this.disposed) throw this.disposedError();
+    const replay = await this.plugin.playLastAttempt();
+    if (!Number.isFinite(replay.durationMs) || replay.durationMs <= 0) {
+      throw new AsrError('ENGINE_RUNTIME_ERROR', '本题作答录音不可回放。', { retryable: false });
+    }
+    return { durationMs: Math.trunc(replay.durationMs) };
+  }
+
+  async clearLastAttempt(): Promise<void> {
+    if (this.disposed) return;
+    await this.plugin.clearLastAttempt();
+  }
+
   private async start(active: ActiveRecognition): Promise<void> {
     try {
       const handles = await Promise.all([
@@ -168,7 +182,16 @@ export class CapacitorSherpaOnnxRecognizer implements OfflineSpeechRecognizer {
       return;
     }
     if (event.kind === 'success' && typeof event.transcript === 'string' && event.transcript.trim()) {
-      void this.finishResult(active, { kind: 'success', transcript: event.transcript.trim() });
+      const replayDurationMs = typeof event.replayDurationMs === 'number'
+        && Number.isFinite(event.replayDurationMs)
+        && event.replayDurationMs > 0
+        ? Math.trunc(event.replayDurationMs)
+        : undefined;
+      void this.finishResult(active, {
+        kind: 'success',
+        transcript: event.transcript.trim(),
+        ...(replayDurationMs === undefined ? {} : { replayDurationMs }),
+      });
       return;
     }
     void this.finishUnavailable(active, 'ENGINE_RUNTIME_ERROR');

@@ -79,6 +79,7 @@ import { playFeedbackTone } from './demo/feedbackAudio';
 import { createBrowserMockSpeechRecognizer } from './demo/offlineSpeech';
 import { createRecognizer } from './speech/createRecognizer';
 import type { AsrErrorCode } from './speech/contract';
+import { formatReplayDuration, replayDurationFromResult } from './speech/answerReplay';
 import { resolveBrowserMockSpeechResult } from './speech/mock/mockRecognizer';
 import { useRecognizerLifecycle } from './speech/useRecognizerLifecycle';
 import { SPEECH_CAPABILITY_COPY } from './demo/speechCapabilities';
@@ -797,6 +798,9 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, revi
   const [prepareProgress, setPrepareProgress] = useState({ downloadedBytes: 0, totalBytes: 0 });
   const [instantFeedback, setInstantFeedback] = useState<'correct' | 'wrong' | null>(null);
   const [pronunciationStatus, setPronunciationStatus] = useState<'idle' | 'playing' | 'done'>('idle');
+  const [answerReplay, setAnswerReplay] = useState<{ wordId: string; durationMs: number } | null>(null);
+  const [answerReplayStatus, setAnswerReplayStatus] = useState<'idle' | 'playing' | 'done' | 'failed'>('idle');
+  const answerReplayTimerRef = useRef<number | null>(null);
   const activeSession = reviewDirect ? REVIEW_SESSION : session;
   const activeWords = activeSession?.words ?? [];
   const mockSpeechScenario = useMemo<MockSpeechScenario>(() => {
@@ -857,8 +861,25 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, revi
       window.clearTimeout(feedbackTimerRef.current);
       feedbackTimerRef.current = null;
     }
+    if (answerReplayTimerRef.current !== null) {
+      window.clearTimeout(answerReplayTimerRef.current);
+      answerReplayTimerRef.current = null;
+    }
     answeringRef.current = false;
   }, []);
+
+  const clearAnswerReplay = useCallback(() => {
+    if (answerReplayTimerRef.current !== null) {
+      window.clearTimeout(answerReplayTimerRef.current);
+      answerReplayTimerRef.current = null;
+    }
+    setAnswerReplay(null);
+    setAnswerReplayStatus('idle');
+    if (!recognizer) return;
+    void recognizer.clearLastAttempt().catch(() => {
+      console.error('Answer replay cleanup failed.');
+    });
+  }, [recognizer]);
 
   useEffect(() => () => clearPendingWork(), [clearPendingWork, uiId]);
 
@@ -870,6 +891,11 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, revi
     setInstantFeedback(null);
     attemptedWordIdRef.current = null;
   }, [uiId]);
+
+  useEffect(() => {
+    if (uiId === 'UI-17') return;
+    clearAnswerReplay();
+  }, [clearAnswerReplay, uiId]);
 
   useEffect(() => {
     if (uiId !== 'UI-09' || !recognizer) return;
@@ -906,6 +932,7 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, revi
     if (answeringRef.current || uiId !== 'UI-09' || !stateActiveWord || !activeRecognizer) return;
 
     clearPendingWork();
+    clearAnswerReplay();
     answeringRef.current = true;
     const controller = new AbortController();
     controllerRef.current = controller;
@@ -926,6 +953,7 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, revi
       if (controller.signal.aborted) return;
 
       if (recognition.kind === 'no-speech') {
+        clearAnswerReplay();
         if (controllerRef.current === controller) {
           controllerRef.current = null;
           answeringRef.current = false;
@@ -934,6 +962,7 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, revi
         return;
       }
       if (recognition.kind === 'unavailable') {
+        clearAnswerReplay();
         if (controllerRef.current === controller) {
           controllerRef.current = null;
           answeringRef.current = false;
@@ -944,6 +973,12 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, revi
       }
 
       setSpeechStatus('evaluating');
+      const replayDurationMs = replayDurationFromResult(recognition);
+      setAnswerReplay(replayDurationMs === null ? null : {
+        wordId: stateActiveWord.id,
+        durationMs: replayDurationMs,
+      });
+      setAnswerReplayStatus('idle');
       const scored = scoreTabletAnswer(stateActiveWord, recognition.transcript);
       dispatch({
         type: 'ANSWER_WORD',
@@ -967,14 +1002,16 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, revi
         answeringRef.current = false;
       }
       if (typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError') return;
+      clearAnswerReplay();
       setSpeechErrorCode('ENGINE_RUNTIME_ERROR');
       setSpeechStatus('unavailable');
     }
-  }, [clearPendingWork, dispatch, playLocalCue, recognizer, routeWithinChallenge, stateActiveWord, uiId]);
+  }, [clearAnswerReplay, clearPendingWork, dispatch, playLocalCue, recognizer, routeWithinChallenge, stateActiveWord, uiId]);
 
   const revealWord = useCallback(() => {
     if (answeringRef.current || uiId !== 'UI-09' || !stateActiveWord) return;
     clearPendingWork();
+    clearAnswerReplay();
     answeringRef.current = true;
     dispatch({
       type: 'REVEAL_WORD',
@@ -984,7 +1021,7 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, revi
     });
     answeringRef.current = false;
     routeWithinChallenge('UI-17');
-  }, [clearPendingWork, dispatch, routeWithinChallenge, stateActiveWord, uiId]);
+  }, [clearAnswerReplay, clearPendingWork, dispatch, routeWithinChallenge, stateActiveWord, uiId]);
 
   if (uiId === 'UI-18') {
     return activeSession
@@ -1004,14 +1041,32 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, revi
         setPronunciationStatus('done');
       }, 520);
     };
+    const replayDurationMs = completedWord && answerReplay?.wordId === completedWord.id
+      ? answerReplay.durationMs
+      : null;
+    const playAnswerReplay = () => {
+      if (replayDurationMs === null || !recognizer) return;
+      if (answerReplayTimerRef.current !== null) window.clearTimeout(answerReplayTimerRef.current);
+      setAnswerReplayStatus('playing');
+      void recognizer.playLastAttempt().then((replay) => {
+        setAnswerReplay({ wordId: completedWord!.id, durationMs: replay.durationMs });
+        answerReplayTimerRef.current = window.setTimeout(() => {
+          answerReplayTimerRef.current = null;
+          setAnswerReplayStatus('done');
+        }, replay.durationMs);
+      }).catch(() => {
+        setAnswerReplayStatus('failed');
+      });
+    };
     const nextWord = () => {
       keyboard.hide();
+      clearAnswerReplay();
       navigate(state.levelComplete ? 'UI-18' : 'UI-09');
     };
 
     return (
       <section className="challenge-screen tablet-standard-answer">
-        <AppHeader uiId={uiId} title="标准答案" inverse onBack={() => routeWithinChallenge('UI-09')} />
+        <AppHeader uiId={uiId} title="标准答案" inverse onBack={() => { clearAnswerReplay(); routeWithinChallenge('UI-09'); }} />
         {reviewDirect ? <p className="mock-note tablet-mock-disclosure" data-testid="review-fixture-notice"><InfoCircledIcon />评审隔离 Fixture · 不写入业务学习进度</p> : null}
         {qaMockLabels.length > 0 ? <p className="tablet-qa-mock"><InfoCircledIcon />QA Mock · {qaMockLabels.join(' · ')}</p> : null}
         {completedWord && completedResult ? (
@@ -1022,9 +1077,13 @@ function ChallengeScreen({ uiId, state, dispatch, navigate, reviewNavigate, revi
             <p className="tablet-standard-ipa">{completedWord.ipa}</p>
             <div className="tablet-standard-definition"><small>标准中文释义</small><strong data-testid="standard-definition">{completedWord.definition}</strong></div>
             <div className="tablet-pronunciation-row">
-              <button className="outline-button" type="button" onClick={playPronunciation}><SpeakerLoudIcon />播放发音</button>
-              <span role="status" aria-live="polite">{pronunciationStatus === 'playing' ? '发音 Mock 播放中' : pronunciationStatus === 'done' ? '发音 Mock 播放完成' : '发音 Mock 待播放'}</span>
+              <button className="outline-button" type="button" onClick={playPronunciation}><SpeakerLoudIcon />播放反馈提示音</button>
+              <span role="status" aria-live="polite">{pronunciationStatus === 'playing' ? '提示音 Mock 播放中' : pronunciationStatus === 'done' ? '提示音 Mock 播放完成' : '提示音 Mock 待播放'}</span>
             </div>
+            {replayDurationMs !== null ? <div className="tablet-pronunciation-row" data-testid="answer-replay-control">
+              <button className="outline-button" type="button" onClick={playAnswerReplay}><SpeakerLoudIcon />回放我的作答（{formatReplayDuration(replayDurationMs)}）</button>
+              <span role="status" aria-live="polite">{answerReplayStatus === 'playing' ? '正在回放本题作答，可重复播放' : answerReplayStatus === 'done' ? '本题作答回放完成，可重复播放' : answerReplayStatus === 'failed' ? '本题作答暂不可回放' : '仅本机内存保留，进入下一题后自动清除'}</span>
+            </div> : null}
             <button className="primary-button" type="button" onClick={nextWord}>下一个单词<ArrowRightIcon /></button>
           </article>
         ) : (

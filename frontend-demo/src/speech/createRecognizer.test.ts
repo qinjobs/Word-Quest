@@ -5,6 +5,8 @@ import { createRecognizer } from './createRecognizer';
 const createFakeRecognizer = (): OfflineSpeechRecognizer => ({
   prepare: vi.fn(async () => undefined),
   recognize: vi.fn(async () => ({ kind: 'no-speech' as const })),
+  playLastAttempt: vi.fn(async () => ({ durationMs: 1_000 })),
+  clearLastAttempt: vi.fn(async () => undefined),
   dispose: vi.fn(async () => undefined),
 });
 

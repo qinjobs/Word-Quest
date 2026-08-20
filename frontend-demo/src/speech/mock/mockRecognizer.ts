@@ -92,6 +92,10 @@ export function createBrowserMockSpeechRecognizer(
       }
       return { ...result };
     },
+    async playLastAttempt() {
+      throw new DOMException('Answer replay is unavailable in browser mock mode.', 'NotSupportedError');
+    },
+    async clearLastAttempt() {},
     async dispose() {},
   };
 }

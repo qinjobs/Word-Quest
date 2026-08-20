@@ -14,6 +14,8 @@ const createPlugin = () => {
     prepare: vi.fn(async () => ({ runtimeVersion: '1.13.4', modelVersion: '2023-02-23' })),
     start: vi.fn(async () => undefined),
     cancel: vi.fn(async () => undefined),
+    playLastAttempt: vi.fn(async () => ({ durationMs: 1_240 })),
+    clearLastAttempt: vi.fn(async () => undefined),
     release: vi.fn(async () => undefined),
     addListener: vi.fn(async (eventName: string, listener: Listener) => {
       listeners.set(eventName, [...(listeners.get(eventName) ?? []), listener]);
@@ -93,6 +95,34 @@ describe('CapacitorSherpaOnnxRecognizer', () => {
 
     await expect(resultPromise).resolves.toEqual({ kind: 'unavailable', code: 'MIC_PERMISSION_DENIED' });
     expect(runtime.plugin.cancel).toHaveBeenCalledWith({ sessionId: 'native-session-2' });
+  });
+
+  it('keeps native answer audio opaque while exposing replay controls after a successful result', async () => {
+    const runtime = createPlugin();
+    const recognizer = new CapacitorSherpaOnnxRecognizer({
+      plugin: runtime.plugin,
+      createSessionId: () => 'native-session-replay',
+    });
+
+    await recognizer.prepare(new AbortController().signal);
+    const resultPromise = recognizer.recognize(recognitionOptions());
+    await vi.waitFor(() => expect(runtime.plugin.start).toHaveBeenCalledOnce());
+    runtime.emit('speechFinal', {
+      sessionId: 'native-session-replay',
+      kind: 'success',
+      transcript: '范围',
+      replayDurationMs: 1_240,
+    });
+
+    await expect(resultPromise).resolves.toEqual({
+      kind: 'success',
+      transcript: '范围',
+      replayDurationMs: 1_240,
+    });
+    await expect(recognizer.playLastAttempt()).resolves.toEqual({ durationMs: 1_240 });
+    await recognizer.clearLastAttempt();
+    expect(runtime.plugin.playLastAttempt).toHaveBeenCalledOnce();
+    expect(runtime.plugin.clearLastAttempt).toHaveBeenCalledOnce();
   });
 
   it('cancels exactly once on abort and ignores a late final event', async () => {

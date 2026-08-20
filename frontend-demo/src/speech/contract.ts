@@ -28,7 +28,7 @@ export type SpeechStatus =
   | 'cancelled';
 
 export type OfflineSpeechResult =
-  | { kind: 'success'; transcript: string }
+  | { kind: 'success'; transcript: string; replayDurationMs?: number }
   | { kind: 'no-speech' }
   | {
       kind: 'unavailable';
@@ -49,6 +49,8 @@ export interface RecognizeOptions {
 export interface OfflineSpeechRecognizer {
   prepare(signal: AbortSignal, onProgress?: (progress: PrepareProgress) => void): Promise<void>;
   recognize(options: RecognizeOptions): Promise<OfflineSpeechResult>;
+  playLastAttempt(): Promise<{ durationMs: number }>;
+  clearLastAttempt(): Promise<void>;
   dispose(): Promise<void>;
 }
 
